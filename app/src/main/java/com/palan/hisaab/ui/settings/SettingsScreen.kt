@@ -2,6 +2,7 @@ package com.palan.hisaab.ui.settings
 
 import android.os.Build
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -9,7 +10,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -22,6 +29,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,6 +41,9 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.palan.hisaab.data.AccentColor
 import com.palan.hisaab.data.SettingsRepository
+import com.palan.hisaab.data.SwipeAction
+import com.palan.hisaab.data.SwipeTab
+import com.palan.hisaab.data.defaultSwipeConfig
 import com.palan.hisaab.data.ThemeMode
 import com.palan.hisaab.viewmodel.SettingsViewModel
 
@@ -47,6 +59,7 @@ fun SettingsScreen(
     val viewModel: SettingsViewModel = viewModel(factory = factory)
     val settings by viewModel.settings.collectAsState()
     val transfer = com.palan.hisaab.ui.common.rememberDataTransfer(repository, onOpenAccount)
+    var swipeTab by remember { mutableStateOf(SwipeTab.ACTIVE) }
     val context = LocalContext.current
     val versionName = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "—"
@@ -139,14 +152,54 @@ fun SettingsScreen(
             }
 
             item { HorizontalDivider() }
-            item { SectionHeader("Settlement") }
+            item { SectionHeader("Swipe Gestures") }
             item {
                 SettingRow(
-                    title = "Swipe to settle",
-                    subtitle = "Swipe right in Active to settle, swipe left in Cleared to restore",
+                    title = "Enable swipe gestures",
+                    subtitle = "Swipe a transaction row in an account to run an action",
                     checked = settings.swipeToSettleEnabled,
                     onCheckedChange = viewModel::setSwipeToSettleEnabled
                 )
+            }
+            item {
+                Text(
+                    "Swipe a row from left to right or from right to left to run the action you assign below. " +
+                        "Active, All and Cleared each have their own pair. Settle and Restore only apply where they make sense " +
+                        "(a cleared transaction can't be settled again), Delete always asks first, and Archive hides a transaction " +
+                        "from the lists without changing your balance.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)
+                )
+            }
+            item {
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+                    SwipeTab.entries.forEachIndexed { index, tab ->
+                        SegmentedButton(
+                            selected = swipeTab == tab,
+                            onClick = { swipeTab = tab },
+                            shape = SegmentedButtonDefaults.itemShape(index = index, count = SwipeTab.entries.size),
+                            enabled = settings.swipeToSettleEnabled
+                        ) { Text(tab.label) }
+                    }
+                }
+            }
+            item {
+                val config = settings.swipeActions[swipeTab] ?: defaultSwipeConfig(swipeTab)
+                Column {
+                    SwipeActionRow(
+                        label = "Swipe Left to Right",
+                        value = config.leftToRight,
+                        enabled = settings.swipeToSettleEnabled,
+                        onChange = { viewModel.setSwipeAction(swipeTab, true, it) }
+                    )
+                    SwipeActionRow(
+                        label = "Swipe Right to Left",
+                        value = config.rightToLeft,
+                        enabled = settings.swipeToSettleEnabled,
+                        onChange = { viewModel.setSwipeAction(swipeTab, false, it) }
+                    )
+                }
             }
             item {
                 SettingRow(
@@ -160,7 +213,7 @@ fun SettingsScreen(
             item {
                 SettingRow(
                     title = "Enable Undo",
-                    subtitle = "Show a brief Undo option after settling or restoring a transaction",
+                    subtitle = "Show a brief Undo option after a swipe action (settle, restore, star, pin or archive)",
                     checked = settings.undoEnabled,
                     enabled = settings.swipeToSettleEnabled,
                     onCheckedChange = viewModel::setUndoEnabled
@@ -175,6 +228,14 @@ fun SettingsScreen(
                     subtitle = "Don't show accounts on the home screen whose balance is exactly ₹0",
                     checked = settings.hideZeroBalanceAccounts,
                     onCheckedChange = viewModel::setHideZeroBalanceAccounts
+                )
+            }
+            item {
+                SettingRow(
+                    title = "Pin 'Me' (Personal Expenses) to top",
+                    subtitle = "The \"Me\" account always stays pinned at the very top of the home list, above your other pinned accounts, regardless of recent activity",
+                    checked = settings.pinMeToTop,
+                    onCheckedChange = viewModel::setPinMeToTop
                 )
             }
             item {
@@ -264,5 +325,31 @@ private fun SettingRow(
             )
         }
         Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
+    }
+}
+
+/** One "Swipe Left to Right" / "Swipe Right to Left" selector: the current action on a button that opens a menu of every action. */
+@Composable
+private fun SwipeActionRow(label: String, value: SwipeAction, enabled: Boolean, onChange: (SwipeAction) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Box {
+            OutlinedButton(onClick = { expanded = true }, enabled = enabled) { Text(value.label) }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                SwipeAction.entries.forEach { action ->
+                    DropdownMenuItem(
+                        text = { Text(action.label) },
+                        onClick = {
+                            expanded = false
+                            onChange(action)
+                        }
+                    )
+                }
+            }
+        }
     }
 }

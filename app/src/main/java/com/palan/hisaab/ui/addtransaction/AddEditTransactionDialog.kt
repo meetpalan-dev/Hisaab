@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -57,6 +59,10 @@ fun AddEditTransactionDialog(
     onDismiss: () -> Unit,
     onSave: (type: TransactionType, amountMinor: Long, description: String, date: Long?, category: String?, isLoan: Boolean) -> Unit,
     onDelete: (() -> Unit)? = null,
+    /** Star / un-star this transaction. Shown above "Mark as Settled" when editing, so a transaction can be starred whether or not Star is assigned to a swipe gesture. */
+    onToggleStar: (() -> Unit)? = null,
+    onTogglePin: (() -> Unit)? = null,
+    onToggleArchive: (() -> Unit)? = null,
     onToggleSettled: (() -> Unit)? = null,
     /** When set, a new Received/Spent transaction can be marked "Settle Hisaab" — instead of saving normally, this is invoked so the caller can record it and automatically apply it against the account's outstanding hisaab. Only offered when creating a new transaction (not editing one). */
     onStartRepayment: ((type: TransactionType, amountMinor: Long, description: String, date: Long?) -> Unit)? = null
@@ -84,7 +90,7 @@ fun AddEditTransactionDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (existing == null) "Add Transaction" else "Edit Transaction") },
         text = {
-            Column {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 Text(
                     "Type",
                     style = MaterialTheme.typography.labelMedium,
@@ -178,6 +184,23 @@ fun AddEditTransactionDialog(
                             )
                         }
                         Switch(checked = isRepayment, onCheckedChange = { isRepayment = it })
+                    }
+                }
+
+                if (onToggleStar != null) {
+                    TextButton(onClick = onToggleStar, modifier = Modifier.padding(top = 8.dp)) {
+                        Text(if (existing?.starred == true) "Remove star" else "Star transaction")
+                    }
+                }
+
+                if (onTogglePin != null || onToggleArchive != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (onTogglePin != null) {
+                            TextButton(onClick = onTogglePin) { Text(if (existing?.pinned == true) "Unpin" else "Pin to top") }
+                        }
+                        if (onToggleArchive != null) {
+                            TextButton(onClick = onToggleArchive) { Text(if (existing?.archived == true) "Unarchive" else "Archive") }
+                        }
                     }
                 }
 

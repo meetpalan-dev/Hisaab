@@ -14,6 +14,30 @@ enum class ThemeMode { LIGHT, DARK, SYSTEM }
 
 enum class AccentColor { GOLD, BLUE, GREEN, ROSE }
 
+/** What a swipe on a transaction row can do. NONE leaves that direction unassigned. */
+enum class SwipeAction(val label: String) {
+    NONE("None"),
+    SETTLE("Settle"),
+    RESTORE("Restore"),
+    STAR("Star"),
+    PIN("Pin"),
+    ARCHIVE("Archive"),
+    DELETE("Delete")
+}
+
+/** The three transaction tabs on an account screen, each with its own swipe assignments. */
+enum class SwipeTab(val label: String) { ACTIVE("Active"), ALL("All"), CLEARED("Cleared") }
+
+/** [leftToRight] fires on a swipe toward the right edge; [rightToLeft] on a swipe toward the left. */
+data class SwipeGestureConfig(val leftToRight: SwipeAction, val rightToLeft: SwipeAction)
+
+/** Defaults preserve the original behaviour: Active settles on swipe-right, Cleared restores on swipe-left, All has none. */
+fun defaultSwipeConfig(tab: SwipeTab): SwipeGestureConfig = when (tab) {
+    SwipeTab.ACTIVE -> SwipeGestureConfig(SwipeAction.SETTLE, SwipeAction.NONE)
+    SwipeTab.ALL -> SwipeGestureConfig(SwipeAction.NONE, SwipeAction.NONE)
+    SwipeTab.CLEARED -> SwipeGestureConfig(SwipeAction.NONE, SwipeAction.RESTORE)
+}
+
 data class HisaabSettings(
     // Appearance
     val useMaterialYou: Boolean = false,
@@ -24,11 +48,15 @@ data class HisaabSettings(
     val showCategories: Boolean = true,
     val sortNewestFirst: Boolean = true,
     // Settlement
+    /** Master switch for all swipe gestures (the original "swipe to settle" setting, kept under the same stored key). */
     val swipeToSettleEnabled: Boolean = true,
+    val swipeActions: Map<SwipeTab, SwipeGestureConfig> = SwipeTab.entries.associateWith { defaultSwipeConfig(it) },
     val confirmBeforeSettle: Boolean = false,
     val undoEnabled: Boolean = true,
     // Account list
     val hideZeroBalanceAccounts: Boolean = false,
+    /** Keeps the protected "Me" account at the very top of the Home list, above pinned accounts. */
+    val pinMeToTop: Boolean = true,
     // Sharing
     val showWhatsAppInShare: Boolean = false,
     // Misc (existing)
@@ -48,6 +76,9 @@ class SettingsRepository(private val context: Context) {
         val CONFIRM_BEFORE_SETTLE = booleanPreferencesKey("confirm_before_settle")
         val UNDO_ENABLED = booleanPreferencesKey("undo_enabled")
         val HIDE_ZERO_BALANCE = booleanPreferencesKey("hide_zero_balance_accounts")
+        val PIN_ME_TO_TOP = booleanPreferencesKey("pin_me_to_top")
+        fun swipeKey(tab: SwipeTab, leftToRight: Boolean) =
+            stringPreferencesKey("swipe_${tab.name.lowercase()}_${if (leftToRight) "ltr" else "rtl"}")
         val SHOW_WHATSAPP = booleanPreferencesKey("show_whatsapp_in_share")
         val AUTO_FILL_DATE = booleanPreferencesKey("auto_fill_today_date")
     }
@@ -61,9 +92,16 @@ class SettingsRepository(private val context: Context) {
             showCategories = prefs[Keys.SHOW_CATEGORIES] ?: true,
             sortNewestFirst = prefs[Keys.SORT_NEWEST_FIRST] ?: true,
             swipeToSettleEnabled = prefs[Keys.SWIPE_TO_SETTLE] ?: true,
+            swipeActions = SwipeTab.entries.associateWith { tab ->
+                val default = defaultSwipeConfig(tab)
+                fun read(ltr: Boolean, fallback: SwipeAction) =
+                    prefs[Keys.swipeKey(tab, ltr)]?.let { runCatching { SwipeAction.valueOf(it) }.getOrNull() } ?: fallback
+                SwipeGestureConfig(read(true, default.leftToRight), read(false, default.rightToLeft))
+            },
             confirmBeforeSettle = prefs[Keys.CONFIRM_BEFORE_SETTLE] ?: false,
             undoEnabled = prefs[Keys.UNDO_ENABLED] ?: true,
             hideZeroBalanceAccounts = prefs[Keys.HIDE_ZERO_BALANCE] ?: false,
+            pinMeToTop = prefs[Keys.PIN_ME_TO_TOP] ?: true,
             showWhatsAppInShare = prefs[Keys.SHOW_WHATSAPP] ?: false,
             autoFillTodayDate = prefs[Keys.AUTO_FILL_DATE] ?: true
         )
@@ -95,6 +133,14 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setSwipeToSettleEnabled(enabled: Boolean) {
         context.settingsDataStore.edit { it[Keys.SWIPE_TO_SETTLE] = enabled }
+    }
+
+    suspend fun setSwipeAction(tab: SwipeTab, leftToRight: Boolean, action: SwipeAction) {
+        context.settingsDataStore.edit { it[Keys.swipeKey(tab, leftToRight)] = action.name }
+    }
+
+    suspend fun setPinMeToTop(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.PIN_ME_TO_TOP] = enabled }
     }
 
     suspend fun setConfirmBeforeSettle(enabled: Boolean) {

@@ -19,6 +19,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Unarchive
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.Share
@@ -31,6 +40,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -52,6 +62,9 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -61,6 +74,9 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.palan.hisaab.data.HisaabRepository
 import com.palan.hisaab.data.RepaymentResult
 import com.palan.hisaab.data.SettingsRepository
+import com.palan.hisaab.data.SwipeAction
+import com.palan.hisaab.data.SwipeTab
+import com.palan.hisaab.data.defaultSwipeConfig
 import com.palan.hisaab.data.entity.Transaction
 import com.palan.hisaab.data.entity.TransactionType
 import com.palan.hisaab.ui.addtransaction.AddEditTransactionDialog
@@ -78,7 +94,21 @@ import kotlin.math.roundToInt
 
 private enum class HistoryFilter(val label: String) { ACTIVE("Active"), ALL("All"), CLEARED("Cleared") }
 
-private enum class SwipeDirection { NONE, SETTLE, RESTORE }
+/** What the transaction area shows: the normal Active/All/Cleared tabs, or one of two focused views opened from the top bar. */
+private enum class AccountView { TABS, STARRED, ARCHIVED }
+
+/** Header label for transactions pinned to the top of a list. Never collides with a month label. */
+private const val PINNED_GROUP = "Pinned"
+
+private val StarAmber = Color(0xFFF2B53C)
+
+/** A swipe only makes sense on a row it can change: Settle on an already-cleared one (or Restore on an active one) is simply not offered there. */
+private fun SwipeAction.appliesTo(t: Transaction): Boolean = when (this) {
+    SwipeAction.NONE -> false
+    SwipeAction.SETTLE -> !t.settled
+    SwipeAction.RESTORE -> t.settled
+    else -> true
+}
 
 private enum class ShareKind { TEXT, EXCEL, JSON, PDF, IMAGE, WHATSAPP }
 
@@ -124,6 +154,7 @@ fun AccountScreen(
     var selectedIds by remember { mutableStateOf(setOf<Long>()) }
     var showSelectionShareMenu by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf(HistoryFilter.ACTIVE) }
+    var accountView by remember { mutableStateOf(AccountView.TABS) }
 
     // "Settle Hisaab": amount entered -> automatically applied against outstanding hisaab -> confirmation.
     var repaymentResult by remember { mutableStateOf<RepaymentResult?>(null) }
@@ -158,22 +189,79 @@ fun AccountScreen(
         }
     }
 
-    val visibleTransactions = when (filter) {
-        HistoryFilter.ACTIVE -> state.activeTransactions
-        HistoryFilter.ALL -> state.transactions
-        HistoryFilter.CLEARED -> state.clearedTransactions
-    }.let { if (settings.sortNewestFirst) it else it.reversed() }
-    // Swipe RIGHT in Active settles a transaction; swipe LEFT in Cleared restores it. All has no
-    // swipe. The whole gesture can also be turned off in Settings.
-    val swipeDirection = if (!settings.swipeToSettleEnabled) SwipeDirection.NONE else when (filter) {
-        HistoryFilter.ACTIVE -> SwipeDirection.SETTLE
-        HistoryFilter.CLEARED -> SwipeDirection.RESTORE
-        HistoryFilter.ALL -> SwipeDirection.NONE
+    /** Applies a star/pin/archive change straight away, with the same brief Undo the settle swipe offers (skippable via Settings). */
+    fun applyFlag(message: String, newValue: Boolean, apply: (Boolean) -> Unit) {
+        apply(newValue)
+        if (settings.undoEnabled) {
+            coroutineScope.launch {
+                val result = snackbarHostState.showSnackbar(message, actionLabel = "Undo", duration = SnackbarDuration.Short)
+                if (result == SnackbarResult.ActionPerformed) apply(!newValue)
+            }
+        }
     }
+
+    fun performSwipe(txn: Transaction, action: SwipeAction) {
+        when (action) {
+            SwipeAction.NONE -> Unit
+            SwipeAction.SETTLE -> handleQuickSettle(txn, true)
+            SwipeAction.RESTORE -> handleQuickSettle(txn, false)
+            SwipeAction.STAR -> applyFlag(
+                if (txn.starred) "Removed star from \"${txn.description}\"" else "Starred \"${txn.description}\"",
+                !txn.starred
+            ) { viewModel.setStarred(txn, it) }
+            SwipeAction.PIN -> applyFlag(
+                if (txn.pinned) "Unpinned \"${txn.description}\"" else "Pinned \"${txn.description}\" to the top",
+                !txn.pinned
+            ) { viewModel.setPinned(txn, it) }
+            SwipeAction.ARCHIVE -> applyFlag(
+                if (txn.archived) "Unarchived \"${txn.description}\"" else "Archived \"${txn.description}\"",
+                !txn.archived
+            ) { viewModel.setArchived(txn, it) }
+            // Always confirmed, and never allowed on a Split's transactions — those are only managed from Split Details.
+            SwipeAction.DELETE -> coroutineScope.launch {
+                if (repository.findSplitForTransaction(txn.id) != null) {
+                    snackbarHostState.showSnackbar("Split transactions can't be deleted here — open the split to manage it")
+                } else {
+                    transactionPendingDelete = txn
+                }
+            }
+        }
+    }
+
+    val tabTransactions = when (accountView) {
+        AccountView.STARRED -> state.starredTransactions
+        AccountView.ARCHIVED -> state.archivedTransactions
+        AccountView.TABS -> when (filter) {
+            HistoryFilter.ACTIVE -> state.activeTransactions
+            HistoryFilter.ALL -> state.unarchivedTransactions
+            HistoryFilter.CLEARED -> state.clearedTransactions
+        }
+    }.let { if (settings.sortNewestFirst) it else it.reversed() }
+    // Pinned transactions stay on top of whatever list is showing (sortedByDescending is stable, so
+    // both the pinned block and the rest keep the chosen date order).
+    val visibleTransactions = tabTransactions.sortedByDescending { it.pinned }
+
+    // Each tab has its own swipe assignments (Settings > Swipe Gestures); the Starred and Archived
+    // views follow the All tab's. The master switch turns every swipe off, and so does selecting.
+    val swipeTab = when (accountView) {
+        AccountView.TABS -> when (filter) {
+            HistoryFilter.ACTIVE -> SwipeTab.ACTIVE
+            HistoryFilter.ALL -> SwipeTab.ALL
+            HistoryFilter.CLEARED -> SwipeTab.CLEARED
+        }
+        else -> SwipeTab.ALL
+    }
+    val swipeConfig = settings.swipeActions[swipeTab] ?: defaultSwipeConfig(swipeTab)
+    val swipesOn = settings.swipeToSettleEnabled && !selectionMode
     // Month headers carry the select-the-whole-month checkboxes, so grouping is forced on while selecting.
     val groupedTransactions = remember(visibleTransactions, settings.groupByMonth, selectionMode) {
-        if (settings.groupByMonth || selectionMode) visibleTransactions.groupBy { monthGroupLabel(it.date) }
-        else linkedMapOf("" to visibleTransactions)
+        if (settings.groupByMonth || selectionMode) {
+            val groups = linkedMapOf<String, List<Transaction>>()
+            val pinned = visibleTransactions.filter { it.pinned }
+            if (pinned.isNotEmpty()) groups[PINNED_GROUP] = pinned
+            visibleTransactions.filter { !it.pinned }.groupBy { monthGroupLabel(it.date) }.forEach { (month, txns) -> groups[month] = txns }
+            groups
+        } else linkedMapOf("" to visibleTransactions)
     }
 
     fun toggleSelected(id: Long) {
@@ -184,6 +272,7 @@ fun AccountScreen(
         selectedIds = emptySet()
     }
     androidx.activity.compose.BackHandler(enabled = selectionMode) { exitSelection() }
+    androidx.activity.compose.BackHandler(enabled = !selectionMode && accountView != AccountView.TABS) { accountView = AccountView.TABS }
 
     fun sendText(text: String, viaWhatsApp: Boolean) {
         val send = Intent(Intent.ACTION_SEND).apply {
@@ -230,65 +319,93 @@ fun AccountScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text(state.accountName.ifBlank { "…" }, fontWeight = FontWeight.SemiBold) },
+                title = {
+                    if (selectionMode) Text("${selectedIds.size} selected", fontWeight = FontWeight.SemiBold)
+                    else Text(state.accountName.ifBlank { "…" }, fontWeight = FontWeight.SemiBold)
+                },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    if (selectionMode) {
+                        IconButton(onClick = { exitSelection() }) {
+                            Icon(Icons.Filled.Close, contentDescription = "Cancel selection")
+                        }
+                    } else {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
                     }
                 },
                 actions = {
-                    IconButton(onClick = {
-                        val phone = state.phoneNumber
-                        val text = buildShareText(state)
-                        val smsIntent = Intent(Intent.ACTION_SENDTO).apply {
-                            data = android.net.Uri.parse("smsto:${phone ?: ""}")
-                            putExtra("sms_body", text)
-                        }
-                        context.startActivity(smsIntent)
-                    }, enabled = !state.phoneNumber.isNullOrBlank()) {
+                    // The message button follows the selection: while selecting, it sends only what's ticked.
+                    val smsTransactions = if (selectionMode) selectedTransactions else state.transactions
+                    IconButton(
+                        onClick = {
+                            val smsIntent = Intent(Intent.ACTION_SENDTO).apply {
+                                data = android.net.Uri.parse("smsto:${state.phoneNumber ?: ""}")
+                                putExtra("sms_body", buildShareText(state, smsTransactions))
+                            }
+                            context.startActivity(smsIntent)
+                        },
+                        enabled = !state.phoneNumber.isNullOrBlank() && (!selectionMode || selectedIds.isNotEmpty())
+                    ) {
                         Icon(Icons.Filled.Sms, contentDescription = "Send Hisab via SMS")
                     }
-                    IconButton(onClick = { showShareMenu = true }) {
-                        Icon(Icons.Filled.Share, contentDescription = "Share Hisab")
-                    }
-                    DropdownMenu(expanded = showShareMenu, onDismissRequest = { showShareMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Share as Text") },
-                            onClick = {
+
+                    if (selectionMode) {
+                        val allVisibleSelected = visibleTransactions.isNotEmpty() && visibleTransactions.all { it.id in selectedIds }
+                        TextButton(onClick = {
+                            selectedIds = if (allVisibleSelected) emptySet() else visibleTransactions.map { it.id }.toSet()
+                        }) { Text(if (allVisibleSelected) "None" else "All") }
+                        IconButton(onClick = { showSelectionShareMenu = true }, enabled = selectedIds.isNotEmpty()) {
+                            Icon(Icons.Filled.Share, contentDescription = "Share selected")
+                        }
+                        DropdownMenu(expanded = showSelectionShareMenu, onDismissRequest = { showSelectionShareMenu = false }) {
+                            ShareMenuItems(showWhatsApp = settings.showWhatsAppInShare) { kind ->
+                                showSelectionShareMenu = false
+                                runShare(kind, selectedTransactions)
+                            }
+                        }
+                    } else {
+                        val starredViewOpen = accountView == AccountView.STARRED
+                        IconButton(onClick = { accountView = if (starredViewOpen) AccountView.TABS else AccountView.STARRED }) {
+                            Icon(
+                                if (starredViewOpen) Icons.Filled.Star else Icons.Filled.StarBorder,
+                                contentDescription = if (starredViewOpen) "Hide starred transactions" else "Show starred transactions",
+                                tint = if (starredViewOpen) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                            )
+                        }
+                        IconButton(onClick = { showShareMenu = true }) {
+                            Icon(Icons.Filled.Share, contentDescription = "Share Hisab")
+                        }
+                        DropdownMenu(expanded = showShareMenu, onDismissRequest = { showShareMenu = false }) {
+                            ShareMenuItems(showWhatsApp = settings.showWhatsAppInShare) { kind ->
                                 showShareMenu = false
-                                val text = buildShareText(state)
-                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, text)
+                                runShare(kind, state.transactions)
+                            }
+                        }
+                        IconButton(onClick = { showAccountMenu = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "More")
+                        }
+                        DropdownMenu(expanded = showAccountMenu, onDismissRequest = { showAccountMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Select transactions") },
+                                onClick = {
+                                    showAccountMenu = false
+                                    selectionMode = true
+                                    filter = HistoryFilter.ALL
                                 }
-                                context.startActivity(Intent.createChooser(sendIntent, "Share ${state.accountName} Hisab"))
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Share as PDF") },
-                            onClick = {
-                                showShareMenu = false
-                                val file = HisabDocumentExporter.createPdf(context, state.accountName, state)
-                                HisabDocumentExporter.shareFile(context, file, "application/pdf", "Share ${state.accountName} Hisab")
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Share as Image") },
-                            onClick = {
-                                showShareMenu = false
-                                val files = HisabDocumentExporter.createImages(context, state.accountName, state)
-                                HisabDocumentExporter.shareFiles(context, files, "image/png", "Share ${state.accountName} Hisab")
-                            }
-                        )
-                    }
-                    IconButton(onClick = { showAccountMenu = true }) {
-                        Icon(Icons.Filled.MoreVert, contentDescription = "More")
-                    }
-                    DropdownMenu(expanded = showAccountMenu, onDismissRequest = { showAccountMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Edit Account") },
-                            onClick = { showAccountMenu = false; showEditAccountDialog = true }
-                        )
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (accountView == AccountView.ARCHIVED) "Back to transactions" else "Archived transactions") },
+                                onClick = {
+                                    showAccountMenu = false
+                                    accountView = if (accountView == AccountView.ARCHIVED) AccountView.TABS else AccountView.ARCHIVED
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Edit Account") },
+                                onClick = { showAccountMenu = false; showEditAccountDialog = true }
+                            )
+                        }
                     }
                 }
             )
@@ -305,7 +422,29 @@ fun AccountScreen(
                 onEditInitialBalance = { showInitialBalanceDialog = true }
             )
 
-            if (state.transactions.isNotEmpty()) {
+            if (accountView != AccountView.TABS) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.normal),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            if (accountView == AccountView.STARRED) "Starred transactions" else "Archived transactions",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (accountView == AccountView.ARCHIVED) {
+                            Text(
+                                "Hidden from Active / All / Cleared. Still counted in the balance.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    TextButton(onClick = { accountView = AccountView.TABS }) { Text("Done") }
+                }
+            } else if (state.transactions.isNotEmpty()) {
                 TabRow(selectedTabIndex = filter.ordinal) {
                     HistoryFilter.entries.forEach { f ->
                         Tab(
@@ -320,7 +459,9 @@ fun AccountScreen(
             if (visibleTransactions.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        text = if (state.transactions.isEmpty())
+                        text = if (accountView == AccountView.STARRED) "No starred transactions yet.\nStar one from its Edit screen or with a swipe."
+                        else if (accountView == AccountView.ARCHIVED) "No archived transactions."
+                        else if (state.transactions.isEmpty())
                             "No transactions yet.\nTap + to add Received, Spent, or a Loan."
                         else when (filter) {
                             HistoryFilter.CLEARED -> "Nothing cleared yet."
@@ -375,7 +516,8 @@ fun AccountScreen(
                                         remainingMinor = state.remainingFor(txn),
                                         isPartiallyPaid = state.isPartiallyPaid(txn),
                                         showCategory = settings.showCategories,
-                                        swipeDirection = if (selectionMode) SwipeDirection.NONE else swipeDirection,
+                                        leftToRight = if (swipesOn) swipeConfig.leftToRight else SwipeAction.NONE,
+                                        rightToLeft = if (swipesOn) swipeConfig.rightToLeft else SwipeAction.NONE,
                                         onClick = {
                                             if (selectionMode) {
                                                 toggleSelected(txn.id)
@@ -386,7 +528,7 @@ fun AccountScreen(
                                                 }
                                             }
                                         },
-                                        onSwipeAction = { newSettled -> handleQuickSettle(txn, newSettled) }
+                                        onSwipeAction = { action -> performSwipe(txn, action) }
                                     )
                                 }
                             }
@@ -439,8 +581,9 @@ fun AccountScreen(
             autoFillTodayDate = settings.autoFillTodayDate,
             onDismiss = { editingTransaction = null },
             onSave = { type, amountMinor, description, date, category, isLoan ->
+                val latest = state.transactions.firstOrNull { it.id == txn.id } ?: txn
                 viewModel.updateTransaction(
-                    txn.copy(type = type, amountMinor = amountMinor, description = description, date = date, category = category, isLoan = isLoan)
+                    latest.copy(type = type, amountMinor = amountMinor, description = description, date = date, category = category, isLoan = isLoan)
                 )
                 editingTransaction = null
             },
@@ -448,6 +591,24 @@ fun AccountScreen(
                 transactionPendingDelete = txn
                 editingTransaction = null
             },
+            onToggleStar = if (txn.type != TransactionType.INITIAL_BALANCE) {
+                {
+                    viewModel.setStarred(txn, !txn.starred)
+                    editingTransaction = null
+                }
+            } else null,
+            onTogglePin = if (txn.type != TransactionType.INITIAL_BALANCE) {
+                {
+                    viewModel.setPinned(txn, !txn.pinned)
+                    editingTransaction = null
+                }
+            } else null,
+            onToggleArchive = if (txn.type != TransactionType.INITIAL_BALANCE) {
+                {
+                    viewModel.setArchived(txn, !txn.archived)
+                    editingTransaction = null
+                }
+            } else null,
             onToggleSettled = if (txn.type != TransactionType.INITIAL_BALANCE) {
                 {
                     viewModel.toggleSettled(txn)
@@ -589,16 +750,29 @@ private fun StatColumn(label: String, value: String, modifier: Modifier = Modifi
     }
 }
 
+private class SwipeVisual(val label: String, val icon: ImageVector, val color: Color)
+
+@Composable
+private fun swipeVisual(action: SwipeAction, t: Transaction): SwipeVisual = when (action) {
+    SwipeAction.SETTLE -> SwipeVisual("Settle", Icons.Filled.Check, GreenReceived)
+    SwipeAction.RESTORE -> SwipeVisual("Restore", Icons.Filled.Restore, MaterialTheme.colorScheme.primary)
+    SwipeAction.STAR -> SwipeVisual(if (t.starred) "Unstar" else "Star", if (t.starred) Icons.Filled.StarBorder else Icons.Filled.Star, StarAmber)
+    SwipeAction.PIN -> SwipeVisual(if (t.pinned) "Unpin" else "Pin", Icons.Filled.PushPin, MaterialTheme.colorScheme.primary)
+    SwipeAction.ARCHIVE -> SwipeVisual(if (t.archived) "Unarchive" else "Archive", if (t.archived) Icons.Filled.Unarchive else Icons.Filled.Archive, MaterialTheme.colorScheme.onSurfaceVariant)
+    SwipeAction.DELETE -> SwipeVisual("Delete", Icons.Filled.Delete, MaterialTheme.colorScheme.error)
+    SwipeAction.NONE -> SwipeVisual("", Icons.Filled.Check, Color.Transparent)
+}
+
 /**
- * Wraps [TransactionRow] with a swipe-to-settle (Active tab) or swipe-to-restore (Cleared tab)
- * gesture, implemented directly on [Modifier.draggable] rather than the material3
- * SwipeToDismissBox — this gives explicit control over the trigger distance and, since
- * `draggable` is locked to [Orientation.Horizontal], it never competes with the LazyColumn's
- * vertical scroll (a different axis entirely) and never blocks the row's own tap-to-edit click,
- * which only ever sees events draggable didn't consume. The row always springs back to its
- * resting position after firing [onSwipeAction] — the row then disappears on its own once the
- * DB update flows back through the account's transaction list for this tab. No transaction is
- * ever deleted by this gesture.
+ * Wraps [TransactionRow] with configurable swipe gestures — [leftToRight] fires when the row is
+ * dragged toward the right edge, [rightToLeft] toward the left (Settings > Swipe Gestures, per
+ * tab). Implemented directly on [Modifier.draggable] rather than the material3 SwipeToDismissBox —
+ * this gives explicit control over the trigger distance and, since `draggable` is locked to
+ * [Orientation.Horizontal], it never competes with the LazyColumn's vertical scroll and never
+ * blocks the row's own tap-to-edit click. A direction whose action doesn't apply to this row
+ * (Settle on a cleared one, Restore on an active one) or is NONE can't be dragged at all. The row
+ * always springs back after firing [onSwipeAction]; the action itself decides what happens (a
+ * Delete, for instance, only opens a confirmation).
  */
 @Composable
 private fun SwipeableTransactionRow(
@@ -606,20 +780,24 @@ private fun SwipeableTransactionRow(
     remainingMinor: Long,
     isPartiallyPaid: Boolean,
     showCategory: Boolean,
-    swipeDirection: SwipeDirection,
+    leftToRight: SwipeAction,
+    rightToLeft: SwipeAction,
     onClick: () -> Unit,
-    onSwipeAction: (newSettled: Boolean) -> Unit
+    onSwipeAction: (SwipeAction) -> Unit
 ) {
-    if (swipeDirection == SwipeDirection.NONE) {
+    val right = if (leftToRight.appliesTo(transaction)) leftToRight else SwipeAction.NONE
+    val left = if (rightToLeft.appliesTo(transaction)) rightToLeft else SwipeAction.NONE
+    if (right == SwipeAction.NONE && left == SwipeAction.NONE) {
         TransactionRow(transaction, remainingMinor, isPartiallyPaid, showCategory, onClick)
         return
     }
-    val isSettle = swipeDirection == SwipeDirection.SETTLE
     val offsetX = remember { androidx.compose.animation.core.Animatable(0f) }
     val scope = rememberCoroutineScope()
     val density = androidx.compose.ui.platform.LocalDensity.current
     val triggerPx = with(density) { 88.dp.toPx() }
     val maxDragPx = with(density) { 140.dp.toPx() }
+    val draggingRight by remember { androidx.compose.runtime.derivedStateOf { offsetX.value >= 0f } }
+    val revealed = swipeVisual(if (draggingRight) right else left, transaction)
 
     Box(modifier = Modifier.fillMaxWidth()) {
         // Revealed underneath as the row is dragged.
@@ -627,15 +805,14 @@ private fun SwipeableTransactionRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background((if (isSettle) GreenReceived else MaterialTheme.colorScheme.primary).copy(alpha = 0.16f))
+                .background(revealed.color.copy(alpha = 0.16f))
                 .padding(horizontal = 24.dp, vertical = 14.dp),
-            contentAlignment = if (isSettle) Alignment.CenterStart else Alignment.CenterEnd
+            contentAlignment = if (draggingRight) Alignment.CenterStart else Alignment.CenterEnd
         ) {
-            Text(
-                if (isSettle) "Settle" else "Restore",
-                color = if (isSettle) GreenReceived else MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(revealed.icon, contentDescription = null, tint = revealed.color, modifier = Modifier.size(20.dp))
+                Text(revealed.label, color = revealed.color, fontWeight = FontWeight.Bold)
+            }
         }
 
         Box(
@@ -645,13 +822,17 @@ private fun SwipeableTransactionRow(
                 .draggable(
                     orientation = androidx.compose.foundation.gestures.Orientation.Horizontal,
                     state = androidx.compose.foundation.gestures.rememberDraggableState { delta ->
-                        val proposed = offsetX.value + delta
-                        val clamped = if (isSettle) proposed.coerceIn(0f, maxDragPx) else proposed.coerceIn(-maxDragPx, 0f)
+                        val lowest = if (left != SwipeAction.NONE) -maxDragPx else 0f
+                        val highest = if (right != SwipeAction.NONE) maxDragPx else 0f
+                        val clamped = (offsetX.value + delta).coerceIn(lowest, highest)
                         scope.launch { offsetX.snapTo(clamped) }
                     },
                     onDragStopped = {
-                        val fired = if (isSettle) offsetX.value > triggerPx else offsetX.value < -triggerPx
-                        if (fired) onSwipeAction(isSettle)
+                        val x = offsetX.value
+                        when {
+                            x > triggerPx && right != SwipeAction.NONE -> onSwipeAction(right)
+                            x < -triggerPx && left != SwipeAction.NONE -> onSwipeAction(left)
+                        }
                         offsetX.animateTo(0f, animationSpec = androidx.compose.animation.core.tween(180))
                     }
                 )
@@ -696,6 +877,22 @@ private fun TransactionRow(
                         fontWeight = FontWeight.Medium,
                         color = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
                     )
+                    if (transaction.pinned) {
+                        Icon(
+                            Icons.Filled.PushPin,
+                            contentDescription = "Pinned",
+                            modifier = Modifier.padding(start = 6.dp).size(13.dp),
+                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
+                        )
+                    }
+                    if (transaction.starred) {
+                        Icon(
+                            Icons.Filled.Star,
+                            contentDescription = "Starred",
+                            modifier = Modifier.padding(start = 4.dp).size(13.dp),
+                            tint = StarAmber
+                        )
+                    }
                     if (dimmed) {
                         Text("  •  Cleared", style = MaterialTheme.typography.labelSmall, color = GreenReceived)
                     } else if (isPartiallyPaid) {
@@ -704,7 +901,7 @@ private fun TransactionRow(
                 }
                 val dateText = transaction.date?.let { Date(it).toDisplayString() } ?: "No date"
                 val category = if (showCategory) transaction.category else null
-                val meta = listOfNotNull(dateText, typeLabel, category).joinToString(" • ")
+                val meta = listOfNotNull(dateText, typeLabel, category, if (transaction.archived) "Archived" else null).joinToString(" • ")
                 Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (isPartiallyPaid) {
                     Text(

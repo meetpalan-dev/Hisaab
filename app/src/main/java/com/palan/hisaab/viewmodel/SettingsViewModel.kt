@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.palan.hisaab.data.AccentColor
 import com.palan.hisaab.data.HisaabSettings
 import com.palan.hisaab.data.SettingsRepository
+import com.palan.hisaab.data.SwipeAction
+import com.palan.hisaab.data.SwipeTab
 import com.palan.hisaab.data.ThemeMode
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -42,6 +44,14 @@ class SettingsViewModel(private val repository: SettingsRepository) : ViewModel(
 
     fun setSwipeToSettleEnabled(enabled: Boolean) {
         viewModelScope.launch { repository.setSwipeToSettleEnabled(enabled) }
+    }
+
+    fun setSwipeAction(tab: SwipeTab, leftToRight: Boolean, action: SwipeAction) {
+        viewModelScope.launch { repository.setSwipeAction(tab, leftToRight, action) }
+    }
+
+    fun setPinMeToTop(enabled: Boolean) {
+        viewModelScope.launch { repository.setPinMeToTop(enabled) }
     }
 
     fun setConfirmBeforeSettle(enabled: Boolean) {

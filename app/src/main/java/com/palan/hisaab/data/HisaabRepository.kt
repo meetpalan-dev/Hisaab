@@ -153,7 +153,17 @@ class HisaabRepository(private val db: AppDatabase) {
     }
 
     suspend fun updateTransaction(transaction: Transaction) {
-        transactionDao.update(transaction.copy(updatedAt = System.currentTimeMillis()))
+        // The starred/pinned/archived markers are owned by their own setters; keep whatever is
+        // stored so an edit made from an older copy of the row can't silently undo them.
+        val stored = transactionDao.getById(transaction.id)
+        transactionDao.update(
+            transaction.copy(
+                starred = stored?.starred ?: transaction.starred,
+                pinned = stored?.pinned ?: transaction.pinned,
+                archived = stored?.archived ?: transaction.archived,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
     }
 
     /** Deletes a transaction. If it was a repayment, its allocations cascade-delete with it (DB foreign key), so we recompute settled/remaining on whatever loans it had covered — otherwise a fully-cleared loan could be left silently marked "Paid" for a repayment that no longer exists. If it was itself a loan transaction, its allocations cascade-delete too (harmless, the loan is gone). */
@@ -180,7 +190,10 @@ class HisaabRepository(private val db: AppDatabase) {
      * the All tab either way, it just moves between the Active and Cleared tabs, and
      * (for a loan) drops out of the outstanding-loan totals once settled.
      */
-    suspend fun toggleSettled(transaction: Transaction) = setSettled(transaction, !transaction.settled)
+    suspend fun toggleSettled(transaction: Transaction) {
+        val current = transactionDao.getById(transaction.id) ?: return
+        setSettled(current, !current.settled)
+    }
 
     /**
      * Sets a transaction's Active/Cleared status explicitly — used by the swipe gesture and its
@@ -197,7 +210,11 @@ class HisaabRepository(private val db: AppDatabase) {
      * other transaction (e.g. it was later swept up by a broader Settle Hisaab), in which case
      * only this allocation is removed and the repayment itself is left alone.
      */
-    suspend fun setSettled(transaction: Transaction, settled: Boolean): Unit = db.withTransaction {
+    suspend fun setSettled(stale: Transaction, settled: Boolean): Unit = db.withTransaction {
+        // Always work from the stored row, not the caller's copy: the swipe gesture's Undo passes
+        // the row as it was *before* the swipe, so comparing against that copy made Undo a no-op,
+        // and writing it back would also overwrite any star/pin/archive changed in the meantime.
+        val transaction = transactionDao.getById(stale.id) ?: return@withTransaction
         if (transaction.settled == settled) return@withTransaction
         if (settled) {
             val remaining = remainingOf(transaction)
@@ -346,13 +363,32 @@ class HisaabRepository(private val db: AppDatabase) {
         }
     }
 
+    // Both of these re-read the stored row first: callers often pass a stub Account(id, name), and
+    // writing that straight back would silently reset fields it doesn't carry (pinned, createdAt).
     suspend fun renameAccount(account: Account, newName: String) {
-        accountDao.update(account.copy(name = newName.trim()))
+        val current = accountDao.getById(account.id) ?: account
+        accountDao.update(current.copy(name = newName.trim()))
     }
 
     suspend fun updateAccountDetails(account: Account, newName: String, phoneNumber: String?) {
-        accountDao.update(account.copy(name = newName.trim(), phoneNumber = phoneNumber?.trim()?.ifBlank { null }))
+        val current = accountDao.getById(account.id) ?: account
+        accountDao.update(current.copy(name = newName.trim(), phoneNumber = phoneNumber?.trim()?.ifBlank { null }))
     }
+
+    /** Pins or unpins several accounts at once (Home selection mode). */
+    suspend fun setAccountsPinned(accountIds: Collection<Long>, pinned: Boolean) {
+        if (accountIds.isEmpty()) return
+        accountDao.setPinned(accountIds.toList(), pinned)
+    }
+
+    // -- Transaction markers: display-only flags, they never touch balances or allocations. --
+    suspend fun setStarred(transactionId: Long, starred: Boolean) = transactionDao.setStarred(transactionId, starred)
+    suspend fun setPinned(transactionId: Long, pinned: Boolean) = transactionDao.setPinned(transactionId, pinned)
+    suspend fun setArchived(transactionId: Long, archived: Boolean) = transactionDao.setArchived(transactionId, archived)
+
+    /** All non-split transactions across every account, newest first — the Home "Singular Transaction" history. See [TransactionDao.observeSingularWithAccount]. */
+    fun observeSingularTransactions(query: String): Flow<List<com.palan.hisaab.data.dao.TransactionWithAccount>> =
+        transactionDao.observeSingularWithAccount(query.trim())
 
     suspend fun getAllAccountsOnce(): List<Account> = accountDao.getAllOnce()
 
@@ -469,7 +505,8 @@ class HisaabRepository(private val db: AppDatabase) {
 
     /** Live version of [observeSplitHistory] that also computes each participant's recovered/remaining amount and the split's overall status — used by Split History. */
     fun observeSplitHistoryWithStatus(): Flow<List<SplitStatusSummary>> =
-        splitDao.observeAll().map { list -> list.map { computeSplitStatus(it) } }
+        // The change marker re-triggers this whenever any transaction anywhere changes, so recovered/remaining stay live (as in Split Details) while Home's History list stays open.
+        splitDao.observeAll().combine(transactionDao.observeChangeMarker()) { list, _ -> list.map { computeSplitStatus(it) } }
 
     /** How much of a transaction is still outstanding right now: 0 once settled, otherwise its amount minus whatever's been allocated against it so far. Shared by the split-total override and split-status calculations so they can never disagree with each other. */
     private suspend fun remainingOf(transaction: Transaction): Long =
@@ -647,6 +684,7 @@ class HisaabRepository(private val db: AppDatabase) {
             val accObj = org.json.JSONObject()
             accObj.put("name", acc.name)
             accObj.put("phoneNumber", acc.phoneNumber ?: org.json.JSONObject.NULL)
+            accObj.put("pinned", acc.pinned)
             val txnArr = org.json.JSONArray()
             transactionDao.getForAccountOnce(acc.id)
                 .filter { onlyTransactionIds == null || it.id in onlyTransactionIds }
@@ -663,6 +701,9 @@ class HisaabRepository(private val db: AppDatabase) {
                     tObj.put("settled", t.settled)
                     tObj.put("isRepayment", t.isRepayment)
                     tObj.put("isLoan", t.isLoan)
+                    tObj.put("starred", t.starred)
+                    tObj.put("pinned", t.pinned)
+                    tObj.put("archived", t.archived)
                     txnArr.put(tObj)
                 }
             accObj.put("transactions", txnArr)
@@ -744,7 +785,7 @@ class HisaabRepository(private val db: AppDatabase) {
             if (name.isBlank()) continue
             val phone = accObj.optNullableString("phoneNumber")
             val existingAccount = accountDao.findByExactName(name)
-            val accountId = existingAccount?.id ?: accountDao.insert(Account(name = name, phoneNumber = phone))
+            val accountId = existingAccount?.id ?: accountDao.insert(Account(name = name, phoneNumber = phone, pinned = accObj.optBoolean("pinned", false)))
             if (existingAccount != null) merged++ else created++
             val unmatched = if (existingAccount != null) transactionDao.getForAccountOnce(accountId).toMutableList() else mutableListOf()
 
@@ -786,7 +827,10 @@ class HisaabRepository(private val db: AppDatabase) {
                             category = tObj.optNullableString("category"),
                             settled = tObj.optBoolean("settled", false),
                             isRepayment = isRepayment,
-                            isLoan = isLoan
+                            isLoan = isLoan,
+                            starred = tObj.optBoolean("starred", false),
+                            pinned = tObj.optBoolean("pinned", false),
+                            archived = tObj.optBoolean("archived", false)
                         )
                     )
                     added++

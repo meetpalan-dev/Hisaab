@@ -6,11 +6,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -24,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -90,9 +93,43 @@ private fun statusLabel(status: SplitOverallStatus): Pair<String, Color> = when 
     SplitOverallStatus.FULLY_SETTLED -> "Fully Settled" to GreenReceived
 }
 
+/** Plain-text summary of a split — who paid, each person's share and live status — for the Android share sheet. */
+fun buildSplitShareText(split: SplitStatusSummary): String {
+    val sb = StringBuilder()
+    sb.appendLine("Split: ${split.record.description}")
+    sb.appendLine("${Date(split.record.date).toDisplayString()} • Paid by ${split.record.payerName}")
+    sb.appendLine("Total: ${Money.format(split.record.totalMinor)}")
+    sb.appendLine()
+    split.participants.sortedByDescending { it.isPayer }.forEach { p ->
+        val status = when {
+            p.isPayer -> "paid"
+            !p.recorded -> "not tracked"
+            p.settled -> "settled"
+            p.recoveredMinor > 0L -> "${Money.format(p.remainingMinor)} remaining"
+            else -> "unsettled"
+        }
+        sb.appendLine("• ${p.name}: ${Money.format(p.amountMinor)} ($status)")
+    }
+    sb.appendLine()
+    if (split.totalRecoveredMinor > 0L || split.totalRemainingMinor > 0L) {
+        sb.appendLine("Recovered: ${Money.format(split.totalRecoveredMinor)}")
+        sb.appendLine("Remaining: ${Money.format(split.totalRemainingMinor)}")
+    }
+    sb.append(
+        "Status: " + when (split.overallStatus) {
+            SplitOverallStatus.ACTIVE -> "Active"
+            SplitOverallStatus.PARTIALLY_SETTLED -> "Partially Settled"
+            SplitOverallStatus.FULLY_SETTLED -> "Fully Settled"
+        }
+    )
+    return sb.toString()
+}
+
+/** One split in the history list. Tapping opens Split Details (where it can be edited); the share icon sends its summary text. Used by Split History and by the Home screen's History mode. */
 @Composable
-private fun SplitHistoryCard(split: SplitStatusSummary, onClick: () -> Unit) {
+fun SplitHistoryCard(split: SplitStatusSummary, onClick: () -> Unit) {
     val (statusText, statusColor) = statusLabel(split.overallStatus)
+    val context = LocalContext.current
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
@@ -100,9 +137,25 @@ private fun SplitHistoryCard(split: SplitStatusSummary, onClick: () -> Unit) {
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
     ) {
         Column(modifier = Modifier.padding(Spacing.internal)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(split.record.description, fontWeight = FontWeight.SemiBold)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Text(split.record.description, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Text(Money.format(split.record.totalMinor), fontWeight = FontWeight.SemiBold)
+                IconButton(
+                    onClick = {
+                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(android.content.Intent.EXTRA_TEXT, buildSplitShareText(split))
+                        }
+                        context.startActivity(android.content.Intent.createChooser(send, "Share split summary"))
+                    },
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(Icons.Filled.Share, contentDescription = "Share split summary", modifier = Modifier.size(18.dp))
+                }
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(

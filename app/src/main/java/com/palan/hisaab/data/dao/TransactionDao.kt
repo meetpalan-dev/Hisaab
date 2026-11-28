@@ -2,12 +2,19 @@ package com.palan.hisaab.data.dao
 
 import androidx.room.Dao
 import androidx.room.Delete
+import androidx.room.Embedded
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Update
 import com.palan.hisaab.data.entity.Transaction
 import com.palan.hisaab.data.entity.TransactionType
 import kotlinx.coroutines.flow.Flow
+
+/** A transaction plus the name of the account it belongs to, for the cross-account history view. */
+data class TransactionWithAccount(
+    @Embedded val transaction: Transaction,
+    val accountName: String
+)
 
 @Dao
 interface TransactionDao {
@@ -115,6 +122,38 @@ interface TransactionDao {
         """
     )
     fun search(query: String): Flow<List<Transaction>>
+
+    // Single-column flag updates, so a toggle can never overwrite other fields with a stale copy of the row.
+    @Query("UPDATE transactions SET starred = :value WHERE id = :id")
+    suspend fun setStarred(id: Long, value: Boolean)
+
+    @Query("UPDATE transactions SET pinned = :value WHERE id = :id")
+    suspend fun setPinned(id: Long, value: Boolean)
+
+    @Query("UPDATE transactions SET archived = :value WHERE id = :id")
+    suspend fun setArchived(id: Long, value: Boolean)
+
+    /**
+     * Every "singular" transaction across all accounts — i.e. not part of any Split (neither the
+     * payer's combined total nor a participant's share) — newest first, undated ones last, ties
+     * broken by id (newest insert first). Opening balances and archived transactions are left out.
+     * A blank [query] matches everything; otherwise it matches description, category or account name.
+     */
+    @Query(
+        """
+        SELECT t.*, a.name AS accountName FROM transactions t
+        INNER JOIN accounts a ON a.id = t.accountId
+        WHERE t.type != 'INITIAL_BALANCE'
+          AND t.archived = 0
+          AND t.id NOT IN (SELECT meTransactionId FROM split_records WHERE meTransactionId IS NOT NULL)
+          AND t.id NOT IN (SELECT transactionId FROM split_participants WHERE transactionId IS NOT NULL)
+          AND (:query = '' OR t.description LIKE '%' || :query || '%'
+               OR t.category LIKE '%' || :query || '%'
+               OR a.name LIKE '%' || :query || '%')
+        ORDER BY (t.date IS NULL) ASC, t.date DESC, t.id DESC
+        """
+    )
+    fun observeSingularWithAccount(query: String): Flow<List<TransactionWithAccount>>
 
     @Query("DELETE FROM transactions WHERE accountId = :accountId")
     suspend fun deleteAllForAccount(accountId: Long)

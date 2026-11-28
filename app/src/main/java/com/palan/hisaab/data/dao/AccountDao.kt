@@ -35,6 +35,9 @@ interface AccountDao {
     @Query("SELECT * FROM accounts WHERE name LIKE '%' || :query || '%' OR phoneNumber LIKE '%' || :query || '%' ORDER BY name COLLATE NOCASE ASC")
     fun searchByName(query: String): Flow<List<Account>>
 
+    @Query("UPDATE accounts SET pinned = :pinned WHERE id IN (:ids)")
+    suspend fun setPinned(ids: List<Long>, pinned: Boolean)
+
     /** Case-insensitive exact-name lookup, used to detect a likely duplicate account before an import creates a new one. */
     @Query("SELECT * FROM accounts WHERE name = :name COLLATE NOCASE LIMIT 1")
     suspend fun findByExactName(name: String): Account?

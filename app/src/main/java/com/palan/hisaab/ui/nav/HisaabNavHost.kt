@@ -37,7 +37,8 @@ fun HisaabNavHost(repository: HisaabRepository, settingsRepository: SettingsRepo
                 settingsRepository = settingsRepository,
                 onOpenAccount = { id -> navController.navigate(Routes.account(id)) },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
-                onOpenSplit = { navController.navigate(Routes.SPLIT) }
+                onOpenSplit = { navController.navigate(Routes.SPLIT) },
+                onOpenSplitDetails = { splitId -> navController.navigate(Routes.splitDetails(splitId)) }
             )
         }
         composable(

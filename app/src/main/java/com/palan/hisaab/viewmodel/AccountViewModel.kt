@@ -21,6 +21,7 @@ data class AccountUiState(
     val spent: Long = 0,
     val loanGiven: Long = 0,
     val loanTaken: Long = 0,
+    /** Every transaction of the account, archived ones included — exports and share always use this full list. */
     val transactions: List<Transaction> = emptyList(),
     /** Sum of repayment allocations applied against each loan transaction id so far — used to show partial-repayment progress and to compute each row's remaining amount. */
     val allocatedByTransactionId: Map<Long, Long> = emptyMap(),
@@ -54,9 +55,13 @@ data class AccountUiState(
         return allocated > 0L && allocated < t.amountMinor
     }
 
-    /** Active = outstanding, not yet cleared. Cleared = manually or fully settled. Applies uniformly to every transaction type. */
-    val activeTransactions: List<Transaction> get() = transactions.filter { !it.settled }
-    val clearedTransactions: List<Transaction> get() = transactions.filter { it.settled }
+    /** Active = outstanding, not yet cleared. Cleared = manually or fully settled. Applies uniformly to every transaction type. Archived transactions are hidden from all three tabs (see [archivedTransactions]). */
+    val unarchivedTransactions: List<Transaction> get() = transactions.filter { !it.archived }
+    val activeTransactions: List<Transaction> get() = transactions.filter { !it.settled && !it.archived }
+    val clearedTransactions: List<Transaction> get() = transactions.filter { it.settled && !it.archived }
+    val archivedTransactions: List<Transaction> get() = transactions.filter { it.archived }
+    /** Every starred transaction, whatever its tab or archive state. */
+    val starredTransactions: List<Transaction> get() = transactions.filter { it.starred }
 }
 
 class AccountViewModel(
@@ -106,6 +111,18 @@ class AccountViewModel(
 
     fun deleteTransaction(transaction: Transaction) {
         viewModelScope.launch { repository.deleteTransaction(transaction) }
+    }
+
+    fun setStarred(transaction: Transaction, starred: Boolean) {
+        viewModelScope.launch { repository.setStarred(transaction.id, starred) }
+    }
+
+    fun setPinned(transaction: Transaction, pinned: Boolean) {
+        viewModelScope.launch { repository.setPinned(transaction.id, pinned) }
+    }
+
+    fun setArchived(transaction: Transaction, archived: Boolean) {
+        viewModelScope.launch { repository.setArchived(transaction.id, archived) }
     }
 
     /** Toggles any transaction between Active and Cleared — used by the Edit Transaction button. */

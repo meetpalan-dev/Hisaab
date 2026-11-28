@@ -1,5 +1,7 @@
 package com.palan.hisaab.ui.home
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +11,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,12 +22,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -32,10 +41,13 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedIconToggleButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldDefaults
@@ -49,7 +61,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -57,6 +74,13 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.palan.hisaab.data.AccountSummary
 import com.palan.hisaab.data.HisaabRepository
 import com.palan.hisaab.data.SettingsRepository
+import com.palan.hisaab.data.dao.TransactionWithAccount
+import com.palan.hisaab.data.entity.TransactionType
+import com.palan.hisaab.ui.split.SplitHistoryCard
+import com.palan.hisaab.ui.theme.GreenReceived
+import com.palan.hisaab.ui.theme.RedSpent
+import com.palan.hisaab.util.toDisplayString
+import java.util.Date
 import com.palan.hisaab.ui.common.InitialsAvatar
 import com.palan.hisaab.ui.common.rememberDataTransfer
 import com.palan.hisaab.ui.createaccount.CreateAccountDialog
@@ -72,7 +96,8 @@ fun HomeScreen(
     settingsRepository: SettingsRepository,
     onOpenAccount: (Long) -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenSplit: () -> Unit
+    onOpenSplit: () -> Unit,
+    onOpenSplitDetails: (Long) -> Unit
 ) {
     val factory = remember {
         viewModelFactory { initializer { HomeViewModel(repository) } }
@@ -85,7 +110,15 @@ fun HomeScreen(
     val settings by settingsViewModel.settings.collectAsState()
 
     val allSummaries by viewModel.accountSummaries.collectAsState()
-    val summaries = if (settings.hideZeroBalanceAccounts) allSummaries.filter { it.balance != 0L } else allSummaries
+    val visibleSummaries = if (settings.hideZeroBalanceAccounts) allSummaries.filter { it.balance != 0L } else allSummaries
+    // "Me" first (when that setting is on), then pinned accounts, then everyone else in the
+    // existing (alphabetical) order — sortedWith is stable, so the rest keeps its order.
+    val summaries = visibleSummaries.sortedWith(
+        compareByDescending<AccountSummary> { settings.pinMeToTop && it.account.name.equals("Me", ignoreCase = true) }
+            .thenByDescending { it.account.pinned }
+    )
+    val historyMode by viewModel.historyMode.collectAsState()
+    val historyShowsSplits by viewModel.historyShowsSplits.collectAsState()
     val query by viewModel.query.collectAsState()
     var showCreateDialog by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
@@ -98,16 +131,47 @@ fun HomeScreen(
         selectedIds = emptySet()
     }
 
+    BackHandler(enabled = historyMode) { viewModel.toggleHistoryMode() }
+
     val transfer = rememberDataTransfer(repository, onOpenAccount)
 
+    // History mode is tinted from the live colour scheme (primary over background/surface) rather
+    // than fixed colours, so it follows Light/Dark, every accent and Material You wallpaper colours.
+    val scheme = MaterialTheme.colorScheme
+    val screenBackground by animateColorAsState(
+        if (historyMode) lerp(scheme.background, scheme.primary, 0.08f) else scheme.background,
+        label = "homeBackground"
+    )
+    val accentContainer = lerp(scheme.surface, scheme.primary, 0.26f)
+
     Scaffold(
+        containerColor = screenBackground,
         topBar = {
             TopAppBar(
                 title = {
-                    if (selectionMode) Text("${selectedIds.size} selected", fontWeight = FontWeight.Bold)
-                    else Text("हिसाब", fontWeight = FontWeight.Bold)
+                    if (selectionMode) {
+                        Text("${selectedIds.size} selected", fontWeight = FontWeight.Bold)
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("हिसाब", fontWeight = FontWeight.Bold)
+                            if (historyMode) {
+                                Surface(
+                                    modifier = Modifier.padding(start = 10.dp),
+                                    shape = RoundedCornerShape(50),
+                                    color = accentContainer
+                                ) {
+                                    Text(
+                                        "History",
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = screenBackground),
                 navigationIcon = {
                     if (selectionMode) {
                         IconButton(onClick = { exitSelectionMode() }) {
@@ -117,6 +181,17 @@ fun HomeScreen(
                 },
                 actions = {
                     if (selectionMode) {
+                        val selectedSummaries = summaries.filter { it.account.id in selectedIds }
+                        val allSelectedPinned = selectedSummaries.isNotEmpty() && selectedSummaries.all { it.account.pinned }
+                        IconButton(
+                            onClick = { viewModel.setAccountsPinned(selectedIds, !allSelectedPinned) { exitSelectionMode() } },
+                            enabled = selectedIds.isNotEmpty()
+                        ) {
+                            Icon(
+                                if (allSelectedPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                contentDescription = if (allSelectedPinned) "Unpin selected" else "Pin selected"
+                            )
+                        }
                         IconButton(onClick = { showDeleteConfirm = true }, enabled = selectedIds.isNotEmpty()) {
                             Icon(Icons.Filled.Delete, contentDescription = "Delete selected")
                         }
@@ -125,10 +200,12 @@ fun HomeScreen(
                             Icon(Icons.Filled.MoreVert, contentDescription = "More")
                         }
                         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Select Accounts") },
-                                onClick = { showMenu = false; selectionMode = true }
-                            )
+                            if (!historyMode) {
+                                DropdownMenuItem(
+                                    text = { Text("Select Accounts") },
+                                    onClick = { showMenu = false; selectionMode = true }
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text("Import from Text") },
                                 onClick = { showMenu = false; transfer.importFromText() }
@@ -159,7 +236,7 @@ fun HomeScreen(
                 value = query,
                 onValueChange = viewModel::onQueryChange,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.normal, vertical = Spacing.tight),
-                placeholder = { Text("Search accounts or people") },
+                placeholder = { Text(if (historyMode) "Search transactions or splits..." else "Search accounts or people") },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 singleLine = true,
                 shape = RoundedCornerShape(28.dp),
@@ -172,36 +249,90 @@ fun HomeScreen(
             )
 
             if (!selectionMode) {
+                val buttonTextStyle = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 16.sp, textAlign = TextAlign.Center)
+                val tight = PaddingValues(horizontal = 8.dp)
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.normal),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Button(
-                        onClick = onOpenSplit,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.CallSplit, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
-                        Text("Split Expense")
+                    if (!historyMode) {
+                        Button(
+                            onClick = onOpenSplit,
+                            modifier = Modifier.weight(1f).height(52.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = tight
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.CallSplit, contentDescription = null, modifier = Modifier.size(18.dp))
+                            androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
+                            Text("Split Expense", style = buttonTextStyle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = { showCreateDialog = true },
+                            modifier = Modifier.weight(1f).height(52.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = tight
+                        ) {
+                            Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                            androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
+                            Text("New Account", style = buttonTextStyle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    } else {
+                        // The two creation buttons become view switchers: the active view is filled
+                        // with the accent container, the inactive one is outlined.
+                        HistoryTabButton(
+                            label = "Split Transaction",
+                            active = historyShowsSplits,
+                            accentContainer = accentContainer,
+                            textStyle = buttonTextStyle,
+                            contentPadding = tight,
+                            modifier = Modifier.weight(1f).height(52.dp),
+                            onClick = { viewModel.setHistoryShowsSplits(true) }
+                        )
+                        HistoryTabButton(
+                            label = "Singular Transaction",
+                            active = !historyShowsSplits,
+                            accentContainer = accentContainer,
+                            textStyle = buttonTextStyle,
+                            contentPadding = tight,
+                            modifier = Modifier.weight(1f).height(52.dp),
+                            onClick = { viewModel.setHistoryShowsSplits(false) }
+                        )
                     }
-                    OutlinedButton(
-                        onClick = { showCreateDialog = true },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp)
+                    OutlinedIconToggleButton(
+                        checked = historyMode,
+                        onCheckedChange = {
+                            exitSelectionMode()
+                            viewModel.toggleHistoryMode()
+                        },
+                        modifier = Modifier.size(52.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = IconButtonDefaults.outlinedIconToggleButtonColors(
+                            checkedContainerColor = accentContainer,
+                            checkedContentColor = MaterialTheme.colorScheme.primary
+                        )
                     ) {
-                        Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
-                        Text("New Account")
+                        Icon(
+                            Icons.Filled.History,
+                            contentDescription = if (historyMode) "Back to accounts" else "Transaction history"
+                        )
                     }
                 }
                 androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 4.dp))
             }
 
-            if (summaries.isEmpty()) {
+            if (historyMode) {
+                if (historyShowsSplits) {
+                    SplitHistoryList(viewModel, query.isNotBlank(), onOpenSplitDetails)
+                } else {
+                    SingularHistoryList(viewModel, query.isNotBlank(), onOpenAccount)
+                }
+            } else if (summaries.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
                         "No accounts yet.\nUse Split Expense or New Account above.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        textAlign = TextAlign.Center
                     )
                 }
             } else {
@@ -216,6 +347,7 @@ fun HomeScreen(
                             selectionMode = selectionMode,
                             selected = summary.account.id in selectedIds,
                             protectedFromDeletion = isMe,
+                            showPinned = summary.account.pinned || (isMe && settings.pinMeToTop),
                             onClick = {
                                 if (selectionMode) {
                                     if (!isMe) {
@@ -290,6 +422,7 @@ private fun AccountCard(
     selectionMode: Boolean,
     selected: Boolean,
     protectedFromDeletion: Boolean,
+    showPinned: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -323,6 +456,15 @@ private fun AccountCard(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
+                    if (showPinned) {
+                        androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
+                        Icon(
+                            Icons.Filled.PushPin,
+                            contentDescription = "Pinned",
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+                        )
+                    }
                     if (selectionMode && protectedFromDeletion) {
                         androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
                         Text(
@@ -345,6 +487,139 @@ private fun AccountCard(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = if (isNegative) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+            )
+        }
+    }
+}
+
+/** A view-switcher button for History mode: filled with the accent container when [active], outlined otherwise. */
+@Composable
+private fun HistoryTabButton(
+    label: String,
+    active: Boolean,
+    accentContainer: Color,
+    textStyle: androidx.compose.ui.text.TextStyle,
+    contentPadding: PaddingValues,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
+    if (active) {
+        Button(
+            onClick = onClick,
+            modifier = modifier,
+            shape = RoundedCornerShape(14.dp),
+            contentPadding = contentPadding,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = accentContainer,
+                contentColor = MaterialTheme.colorScheme.onSurface
+            )
+        ) { Text(label, style = textStyle, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+    } else {
+        OutlinedButton(
+            onClick = onClick,
+            modifier = modifier,
+            shape = RoundedCornerShape(14.dp),
+            contentPadding = contentPadding
+        ) { Text(label, style = textStyle, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+    }
+}
+
+/** History mode, "Split Transaction" tab: every split, newest first. Tap a card to open (and edit) it; the card's share icon sends its summary. */
+@Composable
+private fun SplitHistoryList(viewModel: HomeViewModel, searching: Boolean, onOpenSplitDetails: (Long) -> Unit) {
+    val splits by viewModel.splitHistory.collectAsState()
+    if (splits.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(
+                if (searching) "No matching splits." else "No splits yet.\nExpenses you split will show up here.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+        }
+        return
+    }
+    LazyColumn(
+        contentPadding = PaddingValues(horizontal = Spacing.normal, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.tight)
+    ) {
+        items(splits, key = { it.record.id }) { split ->
+            SplitHistoryCard(split, onClick = { onOpenSplitDetails(split.record.id) })
+        }
+        item { androidx.compose.foundation.layout.Spacer(Modifier.padding(40.dp)) }
+    }
+}
+
+/** History mode, "Singular Transaction" tab: every non-split transaction across all accounts, most recent first. Tap one to open its account. */
+@Composable
+private fun SingularHistoryList(viewModel: HomeViewModel, searching: Boolean, onOpenAccount: (Long) -> Unit) {
+    val items by viewModel.singularTransactions.collectAsState()
+    if (items.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(
+                if (searching) "No matching transactions." else "No transactions yet.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+        }
+        return
+    }
+    LazyColumn(
+        contentPadding = PaddingValues(horizontal = Spacing.normal, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.tight)
+    ) {
+        items(items, key = { it.transaction.id }) { row ->
+            SingularTransactionCard(row, onClick = { onOpenAccount(row.transaction.accountId) })
+        }
+        item { androidx.compose.foundation.layout.Spacer(Modifier.padding(40.dp)) }
+    }
+}
+
+@Composable
+private fun SingularTransactionCard(row: TransactionWithAccount, onClick: () -> Unit) {
+    val t = row.transaction
+    val isPositive = (t.type == TransactionType.RECEIVED && !t.isLoan) || (t.type == TransactionType.SPENT && t.isLoan)
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        t.description,
+                        fontWeight = FontWeight.Medium,
+                        color = if (t.settled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (t.pinned) {
+                        Icon(Icons.Filled.PushPin, contentDescription = "Pinned", modifier = Modifier.padding(start = 6.dp).size(13.dp), tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f))
+                    }
+                    if (t.starred) {
+                        Icon(Icons.Filled.Star, contentDescription = "Starred", modifier = Modifier.padding(start = 4.dp).size(13.dp), tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f))
+                    }
+                    if (t.settled) {
+                        Text("  •  Cleared", style = MaterialTheme.typography.labelSmall, color = GreenReceived)
+                    }
+                }
+                val dateText = t.date?.let { Date(it).toDisplayString() } ?: "No date"
+                Text(
+                    listOfNotNull(row.accountName, dateText, t.category).joinToString(" • "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text(
+                text = Money.formatSigned(t.amountMinor, t.type, t.isLoan),
+                fontWeight = FontWeight.Bold,
+                color = if (t.settled) MaterialTheme.colorScheme.onSurfaceVariant else if (isPositive) GreenReceived else RedSpent
             )
         }
     }

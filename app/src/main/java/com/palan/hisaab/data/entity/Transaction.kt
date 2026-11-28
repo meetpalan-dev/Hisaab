@@ -48,6 +48,12 @@ data class Transaction(
      * see HisaabRepository.observeAccountSummary.
      */
     val isLoan: Boolean = false,
+    /** Starred/favourite — a pure marker, shown with a star badge and collected in the account's Starred view. Never affects balances. */
+    val starred: Boolean = false,
+    /** Pinned transactions sort to the top of their list (Active/All/Cleared). Never affects balances. */
+    val pinned: Boolean = false,
+    /** Archived transactions are hidden from the Active/All/Cleared lists (they live in the account's Archived view). Archiving is display-only: the transaction still counts in balances, exports and backups exactly as before. */
+    val archived: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )

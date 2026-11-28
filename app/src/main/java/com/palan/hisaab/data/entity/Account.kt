@@ -9,5 +9,7 @@ data class Account(
     val id: Long = 0,
     val name: String,
     val phoneNumber: String? = null,
+    /** Pinned accounts are listed first on the Home screen. */
+    val pinned: Boolean = false,
     val createdAt: Long = System.currentTimeMillis()
 )
