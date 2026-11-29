@@ -25,7 +25,7 @@ import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -60,7 +60,7 @@ val CATEGORY_STYLES: List<CategoryStyle> = listOf(
     CategoryStyle("Personal Care", Icons.Filled.Spa, Color(0xFFFF8A65)),
     CategoryStyle("Education", Icons.Filled.School, Color(0xFFAB47BC)),
     CategoryStyle("Bills and Utilities", Icons.Filled.Receipt, Color(0xFFEC407A)),
-    CategoryStyle("Investments", Icons.Filled.TrendingUp, Color(0xFF9CCC65)),
+    CategoryStyle("Investments", Icons.AutoMirrored.Filled.TrendingUp, Color(0xFF9CCC65)),
     CategoryStyle("Rent", Icons.Filled.Home, Color(0xFF4DB6AC)),
     CategoryStyle("Taxes", Icons.Filled.AccountBalance, Color(0xFFBCAAA4)),
     CategoryStyle("Insurance", Icons.Filled.Shield, Color(0xFF5C6BC0)),

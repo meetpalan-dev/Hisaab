@@ -117,7 +117,12 @@ class HisaabRepositorySplitTest {
 
         assertEquals(0L, repository.getOutstandingHisaabs(aAccount.id, TransactionType.RECEIVED).sumOf { it.remainingMinor })
         val overrides = repository.computeSplitTotalOverrides(meAccount.id)
-        assertEquals(rupees(250), overrides[meTxn.id]) // down to just my own share
+        // Everyone else is in, so what's left is only my own share — covered by me, not outstanding.
+        // The row now reads 0 remaining (and so moves to Cleared)…
+        assertEquals(0L, overrides[meTxn.id])
+        // …while the balance still counts that 250 as my own expense.
+        val me = db.accountDao().getById(meAccount.id)!!
+        assertEquals(-rupees(250), repository.observeAccountSummary(me).first().balance)
 
         val split = repository.observeSplitHistoryWithStatus().first().single()
         assertEquals(SplitOverallStatus.FULLY_SETTLED, split.overallStatus)
@@ -163,7 +168,7 @@ class HisaabRepositorySplitTest {
         repository.settleHisaab(bAccount.id, TransactionType.RECEIVED, rupees(100), "B pays the rest", null)
         repository.settleHisaab(cAccount.id, TransactionType.RECEIVED, rupees(200), "C pays in full", null)
 
-        assertEquals(rupees(200), repository.computeSplitTotalOverrides(meAccount.id)[meTxn.id])
+        assertEquals(0L, repository.computeSplitTotalOverrides(meAccount.id)[meTxn.id]) // all three paid; my own 200 is covered
         val finalSplit = repository.observeSplitHistoryWithStatus().first().single()
         assertEquals(SplitOverallStatus.FULLY_SETTLED, finalSplit.overallStatus)
     }
