@@ -115,20 +115,59 @@ fun buildSplitShareText(split: SplitStatusSummary): String {
         sb.appendLine("Recovered: ${Money.format(split.totalRecoveredMinor)}")
         sb.appendLine("Remaining: ${Money.format(split.totalRemainingMinor)}")
     }
-    sb.append(
-        "Status: " + when (split.overallStatus) {
-            SplitOverallStatus.ACTIVE -> "Active"
-            SplitOverallStatus.PARTIALLY_SETTLED -> "Partially Settled"
-            SplitOverallStatus.FULLY_SETTLED -> "Fully Settled"
-        }
-    )
+    sb.append("Status: ${splitRoleStatus(split).text}")
     return sb.toString()
 }
 
-/** One split in the history list. Tapping opens Split Details (where it can be edited); the share icon sends its summary text. Used by Split History and by the Home screen's History mode. */
+enum class StatusTone { DONE, PROGRESS, PENDING, NEUTRAL }
+
+/** A short, role-aware status line for a split — see [splitRoleStatus]. */
+data class SplitRoleStatus(val text: String, val tone: StatusTone)
+
+/**
+ * The one-line status shown on compact split cards, from "Me"'s point of view. When Me paid it's
+ * recovery progress ("2 of 4 settled • ₹300 unpaid"); when someone else paid it's simply whether
+ * Me has paid that person back, however many people shared the bill.
+ */
+fun splitRoleStatus(split: SplitStatusSummary): SplitRoleStatus {
+    val payerIsMe = split.record.meTransactionId != null
+    if (payerIsMe) {
+        val owing = split.participants.filter { !it.isPayer && it.recorded }
+        val settled = owing.count { it.settled }
+        return when {
+            owing.isEmpty() -> SplitRoleStatus("Nobody owes you", StatusTone.NEUTRAL)
+            settled == owing.size -> SplitRoleStatus("All settled • $settled of ${owing.size}", StatusTone.DONE)
+            else -> SplitRoleStatus(
+                "$settled of ${owing.size} settled • ${Money.format(split.totalRemainingMinor)} unpaid",
+                if (settled > 0) StatusTone.PROGRESS else StatusTone.PENDING
+            )
+        }
+    }
+    // Someone else paid: the only share this app records is Me's, owed back to the payer.
+    val me = split.participants.firstOrNull { !it.isPayer && it.recorded }
+    return when {
+        me == null -> SplitRoleStatus("Not involved", StatusTone.NEUTRAL)
+        me.settled -> SplitRoleStatus("Me: Paid back", StatusTone.DONE)
+        else -> SplitRoleStatus("Me: Unpaid", StatusTone.PENDING)
+    }
+}
+
+@Composable
+internal fun toneColor(tone: StatusTone): Color = when (tone) {
+    StatusTone.DONE -> GreenReceived
+    StatusTone.PROGRESS -> MaterialTheme.colorScheme.primary
+    StatusTone.PENDING -> RedSpent
+    StatusTone.NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
+}
+
+/**
+ * One split in a list, kept compact: title, date, who paid, total, a share icon and a single
+ * status line. The full participant and settlement breakdown lives in Split Details (tap the
+ * card). Used by Split History and by the Home screen's History mode.
+ */
 @Composable
 fun SplitHistoryCard(split: SplitStatusSummary, onClick: () -> Unit) {
-    val (statusText, statusColor) = statusLabel(split.overallStatus)
+    val roleStatus = splitRoleStatus(split)
     val context = LocalContext.current
     Card(
         onClick = onClick,
@@ -136,13 +175,13 @@ fun SplitHistoryCard(split: SplitStatusSummary, onClick: () -> Unit) {
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
     ) {
-        Column(modifier = Modifier.padding(Spacing.internal)) {
+        Column(modifier = Modifier.padding(horizontal = Spacing.internal, vertical = 10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
             ) {
-                Text(split.record.description, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(split.record.description, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 Text(Money.format(split.record.totalMinor), fontWeight = FontWeight.SemiBold)
                 IconButton(
                     onClick = {
@@ -157,25 +196,18 @@ fun SplitHistoryCard(split: SplitStatusSummary, onClick: () -> Unit) {
                     Icon(Icons.Filled.Share, contentDescription = "Share split summary", modifier = Modifier.size(18.dp))
                 }
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(
-                    "${Date(split.record.date).toDisplayString()} • Paid by ${split.record.payerName}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(statusText, style = MaterialTheme.typography.bodySmall, color = statusColor, fontWeight = FontWeight.SemiBold)
-            }
-            androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 6.dp))
-            split.participants.sortedByDescending { it.isPayer }.forEach { p ->
-                ParticipantStatusRow(p)
-            }
-            if (split.totalRecoveredMinor > 0L || split.totalRemainingMinor > 0L) {
-                androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 4.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Recovered: ${Money.format(split.totalRecoveredMinor)}", style = MaterialTheme.typography.labelSmall, color = GreenReceived)
-                    Text("Remaining: ${Money.format(split.totalRemainingMinor)}", style = MaterialTheme.typography.labelSmall, color = RedSpent)
-                }
-            }
+            Text(
+                "${Date(split.record.date).toDisplayString()} • Paid by ${split.record.payerName}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                roleStatus.text,
+                style = MaterialTheme.typography.bodySmall,
+                color = toneColor(roleStatus.tone),
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 2.dp)
+            )
         }
     }
 }

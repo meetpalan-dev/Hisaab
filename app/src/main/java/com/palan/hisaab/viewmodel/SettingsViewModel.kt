@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.palan.hisaab.data.AccentColor
 import com.palan.hisaab.data.HisaabSettings
+import com.palan.hisaab.data.MessageApp
 import com.palan.hisaab.data.SettingsRepository
 import com.palan.hisaab.data.SwipeAction
 import com.palan.hisaab.data.SwipeTab
@@ -66,8 +67,8 @@ class SettingsViewModel(private val repository: SettingsRepository) : ViewModel(
         viewModelScope.launch { repository.setHideZeroBalanceAccounts(enabled) }
     }
 
-    fun setShowWhatsAppInShare(enabled: Boolean) {
-        viewModelScope.launch { repository.setShowWhatsAppInShare(enabled) }
+    fun setMessageApp(app: MessageApp) {
+        viewModelScope.launch { repository.setMessageApp(app) }
     }
 
     fun setAutoFillTodayDate(enabled: Boolean) {

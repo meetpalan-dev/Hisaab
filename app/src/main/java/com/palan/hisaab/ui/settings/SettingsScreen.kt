@@ -40,6 +40,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.palan.hisaab.data.AccentColor
+import com.palan.hisaab.data.MessageApp
 import com.palan.hisaab.data.SettingsRepository
 import com.palan.hisaab.data.SwipeAction
 import com.palan.hisaab.data.SwipeTab
@@ -248,13 +249,14 @@ fun SettingsScreen(
             }
 
             item { HorizontalDivider() }
-            item { SectionHeader("Sharing") }
+            item { SectionHeader("Messaging") }
             item {
-                SettingRow(
-                    title = "Show WhatsApp in Share",
-                    subtitle = "Adds a direct \"Share via WhatsApp\" option when sharing an account's transactions. The normal Android share sheet is unaffected either way.",
-                    checked = settings.showWhatsAppInShare,
-                    onCheckedChange = viewModel::setShowWhatsAppInShare
+                OptionRow(
+                    title = "Message button opens",
+                    subtitle = "For accounts with a phone number, the Message button sends the transaction summary via SMS or WhatsApp, already filled in so you only press Send.",
+                    value = settings.messageApp.label,
+                    options = MessageApp.entries.map { it.label },
+                    onSelect = { index -> viewModel.setMessageApp(MessageApp.entries[index]) }
                 )
             }
 
@@ -351,5 +353,25 @@ private fun SwipeActionRow(label: String, value: SwipeAction, enabled: Boolean, 
                 }
             }
         }
+    }
+}
+
+/** A titled row whose current value opens a small menu of options — used for "Message button opens". */
+@Composable
+private fun OptionRow(title: String, subtitle: String, value: String, options: List<String>, onSelect: (Int) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Box {
+                OutlinedButton(onClick = { expanded = true }) { Text(value) }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    options.forEachIndexed { index, label ->
+                        DropdownMenuItem(text = { Text(label) }, onClick = { expanded = false; onSelect(index) })
+                    }
+                }
+            }
+        }
+        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

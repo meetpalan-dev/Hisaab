@@ -77,6 +77,8 @@ import com.palan.hisaab.data.SettingsRepository
 import com.palan.hisaab.data.dao.TransactionWithAccount
 import com.palan.hisaab.data.entity.TransactionType
 import com.palan.hisaab.ui.split.SplitHistoryCard
+import com.palan.hisaab.ui.common.MeAvatar
+import com.palan.hisaab.ui.common.TransactionLeadingIcon
 import com.palan.hisaab.ui.theme.GreenReceived
 import com.palan.hisaab.ui.theme.RedSpent
 import com.palan.hisaab.util.toDisplayString
@@ -325,7 +327,7 @@ fun HomeScreen(
                 if (historyShowsSplits) {
                     SplitHistoryList(viewModel, query.isNotBlank(), onOpenSplitDetails)
                 } else {
-                    SingularHistoryList(viewModel, query.isNotBlank(), onOpenAccount)
+                    SingularHistoryList(viewModel, query.isNotBlank(), settings.showCategories, onOpenAccount)
                 }
             } else if (summaries.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -447,7 +449,7 @@ private fun AccountCard(
                 }
                 androidx.compose.foundation.layout.Spacer(Modifier.width(4.dp))
             }
-            InitialsAvatar(name = summary.account.name)
+            if (summary.account.name.equals("Me", ignoreCase = true)) MeAvatar() else InitialsAvatar(name = summary.account.name)
             androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -551,7 +553,7 @@ private fun SplitHistoryList(viewModel: HomeViewModel, searching: Boolean, onOpe
 
 /** History mode, "Singular Transaction" tab: every non-split transaction across all accounts, most recent first. Tap one to open its account. */
 @Composable
-private fun SingularHistoryList(viewModel: HomeViewModel, searching: Boolean, onOpenAccount: (Long) -> Unit) {
+private fun SingularHistoryList(viewModel: HomeViewModel, searching: Boolean, showCategory: Boolean, onOpenAccount: (Long) -> Unit) {
     val items by viewModel.singularTransactions.collectAsState()
     if (items.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -563,19 +565,36 @@ private fun SingularHistoryList(viewModel: HomeViewModel, searching: Boolean, on
         }
         return
     }
+    // The list arrives newest-first, so grouping by day keeps both the day order and each day's
+    // internal order. Undated transactions have no day to sit under and collect at the end.
+    val dayFormat = remember { java.text.SimpleDateFormat("d MMMM yyyy", java.util.Locale.getDefault()) }
+    val grouped = remember(items) {
+        items.groupBy { row -> row.transaction.date?.let { dayFormat.format(Date(it)) } ?: "No date" }
+    }
     LazyColumn(
         contentPadding = PaddingValues(horizontal = Spacing.normal, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(Spacing.tight)
     ) {
-        items(items, key = { it.transaction.id }) { row ->
-            SingularTransactionCard(row, onClick = { onOpenAccount(row.transaction.accountId) })
+        grouped.forEach { (day, rows) ->
+            item(key = "day_$day") {
+                Text(
+                    day,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp, start = 4.dp)
+                )
+            }
+            items(rows, key = { it.transaction.id }) { row ->
+                SingularTransactionCard(row, showCategory, onClick = { onOpenAccount(row.transaction.accountId) })
+            }
         }
         item { androidx.compose.foundation.layout.Spacer(Modifier.padding(40.dp)) }
     }
 }
 
 @Composable
-private fun SingularTransactionCard(row: TransactionWithAccount, onClick: () -> Unit) {
+private fun SingularTransactionCard(row: TransactionWithAccount, showCategory: Boolean, onClick: () -> Unit) {
     val t = row.transaction
     val isPositive = (t.type == TransactionType.RECEIVED && !t.isLoan) || (t.type == TransactionType.SPENT && t.isLoan)
     Card(
@@ -589,6 +608,8 @@ private fun SingularTransactionCard(row: TransactionWithAccount, onClick: () -> 
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            TransactionLeadingIcon(t, showCategory = showCategory, dimmed = t.settled)
+            androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -609,9 +630,9 @@ private fun SingularTransactionCard(row: TransactionWithAccount, onClick: () -> 
                         Text("  •  Cleared", style = MaterialTheme.typography.labelSmall, color = GreenReceived)
                     }
                 }
-                val dateText = t.date?.let { Date(it).toDisplayString() } ?: "No date"
+                // The date sits in the day heading above, so the row stays to title, account, status and amount.
                 Text(
-                    listOfNotNull(row.accountName, dateText, t.category).joinToString(" • "),
+                    row.accountName,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

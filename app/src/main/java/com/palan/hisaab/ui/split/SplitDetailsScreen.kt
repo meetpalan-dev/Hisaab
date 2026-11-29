@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -62,6 +63,7 @@ fun SplitDetailsScreen(
     val status by repository.observeSplitStatus(splitId).collectAsState(initial = null)
     var settlementHistory by remember { mutableStateOf<List<Triple<String, Transaction, Long>>>(emptyList()) }
     var showEditSheet by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(status) {
@@ -82,6 +84,9 @@ fun SplitDetailsScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { showDeleteConfirm = true }) {
+                        Icon(Icons.Filled.Delete, contentDescription = "Delete Split")
+                    }
                     IconButton(onClick = { showEditSheet = true }) {
                         Icon(Icons.Filled.Edit, contentDescription = "Edit Split")
                     }
@@ -117,6 +122,33 @@ fun SplitDetailsScreen(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(s.record.payerName)
                     Text("${Money.format(s.record.totalMinor)} fronted", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
+            if (s.record.meTransactionId != null) {
+                // Me paid: show exactly who still owes Me, and how much.
+                DetailCard(title = "Still owes Me") {
+                    val owing = s.participants.filter { !it.isPayer && it.recorded && !it.settled }
+                    if (owing.isEmpty()) {
+                        Text("Everyone has settled up", color = GreenReceived, style = MaterialTheme.typography.bodyMedium)
+                    } else {
+                        owing.forEach { p ->
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(p.name, style = MaterialTheme.typography.bodyMedium)
+                                Text(Money.format(p.remainingMinor), color = RedSpent, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Someone else paid: all that matters is whether Me has paid them back.
+                val roleStatus = splitRoleStatus(s)
+                DetailCard(title = "Me → ${s.record.payerName}") {
+                    val mine = s.participants.firstOrNull { !it.isPayer && it.recorded }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(roleStatus.text.removePrefix("Me: "), color = toneColor(roleStatus.tone), fontWeight = FontWeight.SemiBold)
+                        if (mine != null) Text(Money.format(if (mine.settled) mine.amountMinor else mine.remainingMinor), style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
             }
 
@@ -166,6 +198,9 @@ fun SplitDetailsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 8.dp)
                     )
+                    TextButton(onClick = { showEditSheet = false; showDeleteConfirm = true }) {
+                        Text("Delete split…", color = MaterialTheme.colorScheme.error)
+                    }
                 }
             },
             confirmButton = {
@@ -175,6 +210,29 @@ fun SplitDetailsScreen(
                 }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { showEditSheet = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Delete this split?") },
+            text = {
+                Text(
+                    "This removes the split and every entry it created — the payer's total and each person's share, " +
+                        "plus any repayments recorded only for those shares. Balances will be recalculated. This can't be undone."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDeleteConfirm = false
+                    coroutineScope.launch {
+                        repository.deleteSplit(splitId)
+                        onBack()
+                    }
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") } }
         )
     }
 }

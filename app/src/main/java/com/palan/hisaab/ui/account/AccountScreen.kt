@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.LazyColumn
@@ -73,6 +75,11 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.palan.hisaab.data.HisaabRepository
 import com.palan.hisaab.data.RepaymentResult
+import com.palan.hisaab.data.MessageApp
+import com.palan.hisaab.ui.common.MeAvatar
+import com.palan.hisaab.ui.common.TransactionLeadingIcon
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import com.palan.hisaab.data.SettingsRepository
 import com.palan.hisaab.data.SwipeAction
 import com.palan.hisaab.data.SwipeTab
@@ -103,14 +110,14 @@ private const val PINNED_GROUP = "Pinned"
 private val StarAmber = Color(0xFFF2B53C)
 
 /** A swipe only makes sense on a row it can change: Settle on an already-cleared one (or Restore on an active one) is simply not offered there. */
-private fun SwipeAction.appliesTo(t: Transaction): Boolean = when (this) {
+private fun SwipeAction.appliesTo(cleared: Boolean): Boolean = when (this) {
     SwipeAction.NONE -> false
-    SwipeAction.SETTLE -> !t.settled
-    SwipeAction.RESTORE -> t.settled
+    SwipeAction.SETTLE -> !cleared
+    SwipeAction.RESTORE -> cleared
     else -> true
 }
 
-private enum class ShareKind { TEXT, EXCEL, JSON, PDF, IMAGE, WHATSAPP }
+private enum class ShareKind { TEXT, EXCEL, JSON, PDF, IMAGE }
 
 /** "August 2026" for a dated transaction, or "No Date" grouped last (the transaction list is already
  * sorted newest-date-first with nulls last, so this groupBy naturally yields months newest-first
@@ -155,6 +162,7 @@ fun AccountScreen(
     var showSelectionShareMenu by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf(HistoryFilter.ACTIVE) }
     var accountView by remember { mutableStateOf(AccountView.TABS) }
+    val isMeAccount = state.accountName.equals("Me", ignoreCase = true)
 
     // "Settle Hisaab": amount entered -> automatically applied against outstanding hisaab -> confirmation.
     var repaymentResult by remember { mutableStateOf<RepaymentResult?>(null) }
@@ -274,17 +282,35 @@ fun AccountScreen(
     androidx.activity.compose.BackHandler(enabled = selectionMode) { exitSelection() }
     androidx.activity.compose.BackHandler(enabled = !selectionMode && accountView != AccountView.TABS) { accountView = AccountView.TABS }
 
-    fun sendText(text: String, viaWhatsApp: Boolean) {
+    fun shareText(text: String) {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, text)
         }
-        if (!viaWhatsApp) {
-            context.startActivity(Intent.createChooser(send, "Share ${state.accountName} Hisab"))
+        context.startActivity(Intent.createChooser(send, "Share ${state.accountName} Hisab"))
+    }
+
+    /** Opens the SMS app on this account's number with [text] already filled in — the user only presses Send. */
+    fun sendSms(text: String) {
+        val smsIntent = Intent(Intent.ACTION_SENDTO).apply {
+            data = android.net.Uri.parse("smsto:${state.phoneNumber ?: ""}")
+            putExtra("sms_body", text)
+        }
+        runCatching { context.startActivity(smsIntent) }
+            .onFailure { coroutineScope.launch { snackbarHostState.showSnackbar("No SMS app found on this device") } }
+    }
+
+    /** Opens a WhatsApp chat with this account's number with [text] already filled in — the user only presses Send. */
+    fun sendWhatsApp(text: String) {
+        val number = whatsAppNumber(state.phoneNumber)
+        if (number == null) {
+            coroutineScope.launch { snackbarHostState.showSnackbar("Add a valid phone number to this account to use WhatsApp") }
             return
         }
+        val uri = android.net.Uri.parse("https://wa.me/$number").buildUpon().appendQueryParameter("text", text).build()
+        // Try WhatsApp / WhatsApp Business directly first so no browser or chooser gets in the way.
         val opened = listOf("com.whatsapp", "com.whatsapp.w4b").any { pkg ->
-            runCatching { context.startActivity(Intent(send).apply { setPackage(pkg) }) }.isSuccess
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri).apply { setPackage(pkg) }) }.isSuccess
         }
         if (!opened) coroutineScope.launch { snackbarHostState.showSnackbar("WhatsApp isn't installed on this device") }
     }
@@ -295,8 +321,7 @@ fun AccountScreen(
         val scopedState = if (wholeAccount) state else state.copy(transactions = transactions)
         val title = "Share ${state.accountName} Hisab"
         when (kind) {
-            ShareKind.TEXT -> sendText(buildShareText(state, transactions), viaWhatsApp = false)
-            ShareKind.WHATSAPP -> sendText(buildShareText(state, transactions), viaWhatsApp = true)
+            ShareKind.TEXT -> shareText(buildShareText(state, transactions))
             ShareKind.EXCEL -> HisabDocumentExporter.shareFile(
                 context, HisabDocumentExporter.createXlsx(context, state.accountName, state, transactions), HisabDocumentExporter.XLSX_MIME, title
             )
@@ -321,7 +346,15 @@ fun AccountScreen(
             TopAppBar(
                 title = {
                     if (selectionMode) Text("${selectedIds.size} selected", fontWeight = FontWeight.SemiBold)
-                    else Text(state.accountName.ifBlank { "…" }, fontWeight = FontWeight.SemiBold)
+                    else if (isMeAccount) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            MeAvatar(size = 32.dp)
+                            Column(modifier = Modifier.padding(start = 10.dp)) {
+                                Text("Me", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+                                Text("Personal hisab", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    } else Text(state.accountName.ifBlank { "…" }, fontWeight = FontWeight.SemiBold)
                 },
                 navigationIcon = {
                     if (selectionMode) {
@@ -337,17 +370,31 @@ fun AccountScreen(
                 actions = {
                     // The message button follows the selection: while selecting, it sends only what's ticked.
                     val smsTransactions = if (selectionMode) selectedTransactions else state.transactions
-                    IconButton(
-                        onClick = {
-                            val smsIntent = Intent(Intent.ACTION_SENDTO).apply {
-                                data = android.net.Uri.parse("smsto:${state.phoneNumber ?: ""}")
-                                putExtra("sms_body", buildShareText(state, smsTransactions))
-                            }
-                            context.startActivity(smsIntent)
-                        },
-                        enabled = !state.phoneNumber.isNullOrBlank() && (!selectionMode || selectedIds.isNotEmpty())
-                    ) {
-                        Icon(Icons.Filled.Sms, contentDescription = "Send Hisab via SMS")
+                    var showMessageMenu by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(
+                            onClick = {
+                                // The Message button always carries the pre-formatted summary; which app opens follows Settings (ask / SMS / WhatsApp).
+                                when (settings.messageApp) {
+                                    MessageApp.ASK -> showMessageMenu = true
+                                    MessageApp.SMS -> sendSms(buildShareText(state, smsTransactions))
+                                    MessageApp.WHATSAPP -> sendWhatsApp(buildShareText(state, smsTransactions))
+                                }
+                            },
+                            enabled = !state.phoneNumber.isNullOrBlank() && (!selectionMode || selectedIds.isNotEmpty())
+                        ) {
+                            Icon(Icons.Filled.Sms, contentDescription = "Message this account via SMS or WhatsApp")
+                        }
+                        DropdownMenu(expanded = showMessageMenu, onDismissRequest = { showMessageMenu = false }) {
+                            DropdownMenuItem(text = { Text("SMS") }, onClick = {
+                                showMessageMenu = false
+                                sendSms(buildShareText(state, smsTransactions))
+                            })
+                            DropdownMenuItem(text = { Text("WhatsApp") }, onClick = {
+                                showMessageMenu = false
+                                sendWhatsApp(buildShareText(state, smsTransactions))
+                            })
+                        }
                     }
 
                     if (selectionMode) {
@@ -359,7 +406,7 @@ fun AccountScreen(
                             Icon(Icons.Filled.Share, contentDescription = "Share selected")
                         }
                         DropdownMenu(expanded = showSelectionShareMenu, onDismissRequest = { showSelectionShareMenu = false }) {
-                            ShareMenuItems(showWhatsApp = settings.showWhatsAppInShare) { kind ->
+                            ShareMenuItems { kind ->
                                 showSelectionShareMenu = false
                                 runShare(kind, selectedTransactions)
                             }
@@ -377,7 +424,7 @@ fun AccountScreen(
                             Icon(Icons.Filled.Share, contentDescription = "Share Hisab")
                         }
                         DropdownMenu(expanded = showShareMenu, onDismissRequest = { showShareMenu = false }) {
-                            ShareMenuItems(showWhatsApp = settings.showWhatsAppInShare) { kind ->
+                            ShareMenuItems { kind ->
                                 showShareMenu = false
                                 runShare(kind, state.transactions)
                             }
@@ -421,6 +468,7 @@ fun AccountScreen(
                 state = state,
                 onEditInitialBalance = { showInitialBalanceDialog = true }
             )
+            if (isMeAccount) MeMonthStrip(state)
 
             if (accountView != AccountView.TABS) {
                 Row(
@@ -462,7 +510,7 @@ fun AccountScreen(
                         text = if (accountView == AccountView.STARRED) "No starred transactions yet.\nStar one from its Edit screen or with a swipe."
                         else if (accountView == AccountView.ARCHIVED) "No archived transactions."
                         else if (state.transactions.isEmpty())
-                            "No transactions yet.\nTap + to add Received, Spent, or a Loan."
+                            if (isMeAccount) "Nothing logged yet.\nTap + to record what you spent or received." else "No transactions yet.\nTap + to add Received, Spent, or a Loan."
                         else when (filter) {
                             HistoryFilter.CLEARED -> "Nothing cleared yet."
                             else -> "Nothing here."
@@ -515,6 +563,7 @@ fun AccountScreen(
                                         transaction = txn,
                                         remainingMinor = state.remainingFor(txn),
                                         isPartiallyPaid = state.isPartiallyPaid(txn),
+                                        cleared = state.isCleared(txn),
                                         showCategory = settings.showCategories,
                                         leftToRight = if (swipesOn) swipeConfig.leftToRight else SwipeAction.NONE,
                                         rightToLeft = if (swipesOn) swipeConfig.rightToLeft else SwipeAction.NONE,
@@ -725,8 +774,8 @@ private fun BalanceHeader(state: AccountUiState, onEditInitialBalance: () -> Uni
                     value = Money.format(state.initialBalance),
                     modifier = Modifier.clickable { onEditInitialBalance() }
                 )
-                StatColumn(label = "Received", value = Money.format(state.received), valueColor = GreenReceived)
-                StatColumn(label = "Spent", value = Money.format(state.spent), valueColor = RedSpent)
+                StatColumn(label = "Received", value = Money.format(state.received), valueColor = GreenReceived, leadingIcon = Icons.Filled.ArrowDownward)
+                StatColumn(label = "Spent", value = Money.format(state.spent), valueColor = RedSpent, leadingIcon = Icons.Filled.ArrowUpward)
             }
             if (state.hasLoans) {
                 androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 6.dp))
@@ -743,10 +792,70 @@ private fun BalanceHeader(state: AccountUiState, onEditInitialBalance: () -> Uni
 }
 
 @Composable
-private fun StatColumn(label: String, value: String, modifier: Modifier = Modifier, valueColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface) {
+private fun StatColumn(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    valueColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
+    leadingIcon: ImageVector? = null
+) {
     Column(modifier = modifier) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (leadingIcon != null) {
+                Icon(leadingIcon, contentDescription = null, tint = valueColor, modifier = Modifier.size(14.dp))
+                androidx.compose.foundation.layout.Spacer(Modifier.width(2.dp))
+            }
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = valueColor)
+    }
+}
+
+/**
+ * The Me account's at-a-glance month: what came in, what went out (a split I paid counts at what
+ * it really costs me, not the full amount fronted) and the net. Loans and repayments are left out
+ * — they're money moving, not personal income or spending. Display-only; balances are untouched.
+ */
+@Composable
+private fun MeMonthStrip(state: AccountUiState) {
+    val (received, spent) = remember(state.transactions, state.splitEffectiveCosts) {
+        val now = java.util.Calendar.getInstance()
+        var rec = 0L
+        var sp = 0L
+        state.transactions.forEach { t ->
+            val date = t.date ?: return@forEach
+            if (t.isRepayment || t.isLoan) return@forEach
+            val c = java.util.Calendar.getInstance().apply { timeInMillis = date }
+            if (c.get(java.util.Calendar.YEAR) != now.get(java.util.Calendar.YEAR) ||
+                c.get(java.util.Calendar.MONTH) != now.get(java.util.Calendar.MONTH)) return@forEach
+            when (t.type) {
+                TransactionType.RECEIVED -> rec += t.amountMinor
+                TransactionType.SPENT -> sp += state.splitEffectiveCosts[t.id] ?: t.amountMinor
+                else -> Unit
+            }
+        }
+        rec to sp
+    }
+    val net = received - spent
+    val monthLabel = remember { java.text.SimpleDateFormat("MMMM yyyy", java.util.Locale.getDefault()).format(java.util.Date()) }
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.normal),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text(monthLabel, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+            androidx.compose.foundation.layout.Spacer(Modifier.height(6.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                StatColumn(label = "Received", value = Money.format(received), valueColor = GreenReceived, leadingIcon = Icons.Filled.ArrowDownward)
+                StatColumn(label = "Spent", value = Money.format(spent), valueColor = RedSpent, leadingIcon = Icons.Filled.ArrowUpward)
+                StatColumn(
+                    label = "Net",
+                    value = Money.format(net),
+                    valueColor = if (net < 0) RedSpent else if (net > 0) GreenReceived else MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
     }
 }
 
@@ -779,16 +888,18 @@ private fun SwipeableTransactionRow(
     transaction: Transaction,
     remainingMinor: Long,
     isPartiallyPaid: Boolean,
+    cleared: Boolean,
     showCategory: Boolean,
     leftToRight: SwipeAction,
     rightToLeft: SwipeAction,
     onClick: () -> Unit,
     onSwipeAction: (SwipeAction) -> Unit
 ) {
-    val right = if (leftToRight.appliesTo(transaction)) leftToRight else SwipeAction.NONE
-    val left = if (rightToLeft.appliesTo(transaction)) rightToLeft else SwipeAction.NONE
+    // A Me-paid split whose other shares are all in counts as cleared too, even though it isn't flagged settled.
+    val right = if (leftToRight.appliesTo(cleared)) leftToRight else SwipeAction.NONE
+    val left = if (rightToLeft.appliesTo(cleared)) rightToLeft else SwipeAction.NONE
     if (right == SwipeAction.NONE && left == SwipeAction.NONE) {
-        TransactionRow(transaction, remainingMinor, isPartiallyPaid, showCategory, onClick)
+        TransactionRow(transaction, remainingMinor, isPartiallyPaid, cleared, showCategory, onClick)
         return
     }
     val offsetX = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -837,7 +948,7 @@ private fun SwipeableTransactionRow(
                     }
                 )
         ) {
-            TransactionRow(transaction, remainingMinor, isPartiallyPaid, showCategory, onClick)
+            TransactionRow(transaction, remainingMinor, isPartiallyPaid, cleared, showCategory, onClick)
         }
     }
 }
@@ -847,6 +958,7 @@ private fun TransactionRow(
     transaction: Transaction,
     remainingMinor: Long,
     isPartiallyPaid: Boolean,
+    cleared: Boolean,
     showCategory: Boolean,
     onClick: () -> Unit
 ) {
@@ -858,7 +970,7 @@ private fun TransactionRow(
         transaction.isRepayment -> "Repayment"
         else -> null
     }
-    val dimmed = transaction.settled
+    val dimmed = cleared
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
@@ -870,6 +982,8 @@ private fun TransactionRow(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            TransactionLeadingIcon(transaction, showCategory = showCategory, dimmed = dimmed)
+            androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -970,7 +1084,6 @@ private fun buildShareText(state: AccountUiState, transactions: List<Transaction
 /** The share-format items, shared by the whole-account Share menu and the selection Share menu so they can never list different options. */
 @Composable
 private fun ShareMenuItems(
-    showWhatsApp: Boolean,
     onChoose: (ShareKind) -> Unit
 ) {
     DropdownMenuItem(text = { Text("Share as Text") }, onClick = { onChoose(ShareKind.TEXT) })
@@ -978,5 +1091,18 @@ private fun ShareMenuItems(
     DropdownMenuItem(text = { Text("Share as JSON") }, onClick = { onChoose(ShareKind.JSON) })
     DropdownMenuItem(text = { Text("Share as PDF") }, onClick = { onChoose(ShareKind.PDF) })
     DropdownMenuItem(text = { Text("Share as Image") }, onClick = { onChoose(ShareKind.IMAGE) })
-    if (showWhatsApp) DropdownMenuItem(text = { Text("Share via WhatsApp") }, onClick = { onChoose(ShareKind.WHATSAPP) })
+}
+
+/**
+ * Turns a saved phone number into the digits-only international form WhatsApp's wa.me links need.
+ * A bare 10-digit number (or one with a leading 0) is assumed to be Indian and gets 91 in front;
+ * anything already carrying a country code (+91…, 0091…, 91…) is kept as typed. Null if it doesn't
+ * look like a usable number.
+ */
+internal fun whatsAppNumber(raw: String?): String? {
+    var digits = raw.orEmpty().filter { it.isDigit() }
+    if (digits.startsWith("00")) digits = digits.drop(2)
+    if (digits.length == 11 && digits.startsWith("0")) digits = digits.drop(1)
+    if (digits.length == 10) digits = "91$digits"
+    return digits.takeIf { it.length in 11..15 }
 }

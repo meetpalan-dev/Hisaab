@@ -14,6 +14,9 @@ enum class ThemeMode { LIGHT, DARK, SYSTEM }
 
 enum class AccentColor { GOLD, BLUE, GREEN, ROSE }
 
+/** What the account screen's Message button does: ask each time, or always open one app. */
+enum class MessageApp(val label: String) { ASK("Ask every time"), SMS("SMS"), WHATSAPP("WhatsApp") }
+
 /** What a swipe on a transaction row can do. NONE leaves that direction unassigned. */
 enum class SwipeAction(val label: String) {
     NONE("None"),
@@ -58,7 +61,7 @@ data class HisaabSettings(
     /** Keeps the protected "Me" account at the very top of the Home list, above pinned accounts. */
     val pinMeToTop: Boolean = true,
     // Sharing
-    val showWhatsAppInShare: Boolean = false,
+    val messageApp: MessageApp = MessageApp.ASK,
     // Misc (existing)
     val autoFillTodayDate: Boolean = true
 )
@@ -79,7 +82,7 @@ class SettingsRepository(private val context: Context) {
         val PIN_ME_TO_TOP = booleanPreferencesKey("pin_me_to_top")
         fun swipeKey(tab: SwipeTab, leftToRight: Boolean) =
             stringPreferencesKey("swipe_${tab.name.lowercase()}_${if (leftToRight) "ltr" else "rtl"}")
-        val SHOW_WHATSAPP = booleanPreferencesKey("show_whatsapp_in_share")
+        val MESSAGE_APP = stringPreferencesKey("message_app")
         val AUTO_FILL_DATE = booleanPreferencesKey("auto_fill_today_date")
     }
 
@@ -102,7 +105,7 @@ class SettingsRepository(private val context: Context) {
             undoEnabled = prefs[Keys.UNDO_ENABLED] ?: true,
             hideZeroBalanceAccounts = prefs[Keys.HIDE_ZERO_BALANCE] ?: false,
             pinMeToTop = prefs[Keys.PIN_ME_TO_TOP] ?: true,
-            showWhatsAppInShare = prefs[Keys.SHOW_WHATSAPP] ?: false,
+            messageApp = prefs[Keys.MESSAGE_APP]?.let { runCatching { MessageApp.valueOf(it) }.getOrNull() } ?: MessageApp.ASK,
             autoFillTodayDate = prefs[Keys.AUTO_FILL_DATE] ?: true
         )
     }
@@ -155,8 +158,8 @@ class SettingsRepository(private val context: Context) {
         context.settingsDataStore.edit { it[Keys.HIDE_ZERO_BALANCE] = enabled }
     }
 
-    suspend fun setShowWhatsAppInShare(enabled: Boolean) {
-        context.settingsDataStore.edit { it[Keys.SHOW_WHATSAPP] = enabled }
+    suspend fun setMessageApp(app: MessageApp) {
+        context.settingsDataStore.edit { it[Keys.MESSAGE_APP] = app.name }
     }
 
     suspend fun setAutoFillTodayDate(enabled: Boolean) {

@@ -524,17 +524,40 @@ class HisaabRepository(private val db: AppDatabase) {
     private suspend fun splitLinkedRemaining(txn: Transaction): Long? {
         if (txn.type != TransactionType.SPENT) return null
         val record = splitDao.findByMeTransactionId(txn.id) ?: return null
-        if (txn.settled) return 0L
+        // Once nobody else owes anything on this split, what's left is just my own share — an
+        // expense I already covered myself, not something outstanding. It reads as 0 remaining
+        // (so the row moves from Active to Cleared) rather than lingering as an unpaid remainder.
+        // The account *balance* is unaffected: see [splitBalanceRemaining], which keeps my share.
+        if (othersRemaining(record) == 0L) return 0L
+        return splitBalanceRemaining(txn, record)
+    }
+
+    /** What the other participants still owe on a Me-paid split (0 when everyone has settled, or when nobody's share is tracked). */
+    private suspend fun othersRemaining(record: com.palan.hisaab.data.dao.SplitRecordWithParticipants): Long {
         var remaining = 0L
         for (p in record.participants) {
-            if (p.isPayer) {
-                remaining += p.amountMinor // my own share is never "recovered"
-                continue
-            }
+            if (p.isPayer) continue
             val linkedId = p.transactionId ?: continue
             val linked = transactionDao.getById(linkedId) ?: continue
             remaining += remainingOf(linked)
         }
+        return remaining
+    }
+
+    /**
+     * The remaining figure the account *balance* uses: my own share stays baked in forever (it's
+     * my personal expense and never "recovered"), plus whatever the others still owe. Kept
+     * separate from [splitLinkedRemaining] on purpose — the display treats my share as covered,
+     * but the balance must keep counting it, and a manual Mark-as-Settled on the total still
+     * zeroes it exactly as before.
+     */
+    private suspend fun splitBalanceRemaining(
+        txn: Transaction,
+        record: com.palan.hisaab.data.dao.SplitRecordWithParticipants
+    ): Long {
+        if (txn.settled) return 0L
+        var remaining = othersRemaining(record)
+        for (p in record.participants) if (p.isPayer) remaining += p.amountMinor
         return remaining.coerceAtMost(txn.amountMinor)
     }
 
@@ -552,6 +575,20 @@ class HisaabRepository(private val db: AppDatabase) {
     fun observeSplitTotalOverrides(accountId: Long): Flow<Map<Long, Long>> =
         transactionDao.observeForAccount(accountId).map { txns ->
             txns.mapNotNull { txn -> splitLinkedRemaining(txn)?.let { remaining -> txn.id to remaining } }.toMap()
+        }
+
+    /**
+     * For every Me-paid Split total in [accountId], what it actually costs me right now (my own
+     * share plus whatever others still owe) — the same figure the balance uses, as opposed to the
+     * full amount fronted. Lets "Spent this month" on the Me account count a split at its real cost.
+     */
+    fun observeSplitEffectiveCosts(accountId: Long): Flow<Map<Long, Long>> =
+        transactionDao.observeForAccount(accountId).map { txns ->
+            txns.mapNotNull { txn ->
+                if (txn.type != TransactionType.SPENT) return@mapNotNull null
+                val record = splitDao.findByMeTransactionId(txn.id) ?: return@mapNotNull null
+                txn.id to splitBalanceRemaining(txn, record)
+            }.toMap()
         }
 
     /** One-shot suspend snapshot of [observeSplitTotalOverrides] — used where a Flow isn't convenient (e.g. building a confirmation dialog). */
@@ -574,7 +611,10 @@ class HisaabRepository(private val db: AppDatabase) {
      */
     private fun observeSplitRecoveredTotal(accountId: Long): Flow<Long> =
         transactionDao.observeForAccount(accountId).map { txns ->
-            txns.sumOf { txn -> splitLinkedRemaining(txn)?.let { remaining -> txn.amountMinor - remaining } ?: 0L }
+            txns.sumOf { txn ->
+                if (txn.type != TransactionType.SPENT) 0L
+                else splitDao.findByMeTransactionId(txn.id)?.let { record -> txn.amountMinor - splitBalanceRemaining(txn, record) } ?: 0L
+            }
         }
 
     /**
@@ -650,6 +690,44 @@ class HisaabRepository(private val db: AppDatabase) {
             val txnId = p.transactionId ?: continue
             transactionDao.getById(txnId)?.let { transactionDao.update(it.copy(description = label)) }
         }
+    }
+
+    /**
+     * Deletes a Split and everything it posted: the payer's combined "Me" total and each
+     * participant's own share transaction, wherever they live, along with the split record itself.
+     * Repayments that existed only to settle those shares (e.g. the "Repayment of X" created when a
+     * share was marked settled, or a Settle Hisaab amount that was fully allocated to them) are
+     * removed too, so no orphan repayment is left moving a balance. A repayment that also covered
+     * something else, or that had extra unallocated money, is kept — only its link to the deleted
+     * share goes away. Balances are derived from transactions, so they recalculate on their own.
+     * All-or-nothing. Accounts that were created just for the split are left in place (possibly empty).
+     */
+    suspend fun deleteSplit(splitId: Long): Unit = db.withTransaction {
+        val record = splitDao.getRecordById(splitId) ?: return@withTransaction
+        val participants = splitDao.getParticipantsForSplit(splitId)
+        val linkedIds = (listOfNotNull(record.meTransactionId) + participants.mapNotNull { it.transactionId }).distinct()
+
+        // Work out which repayments covered these shares, and how much of each was aimed at them.
+        val removedPerRepayment = mutableMapOf<Long, Long>()
+        for (id in linkedIds) {
+            for (alloc in repaymentAllocationDao.getForTarget(id)) {
+                removedPerRepayment[alloc.repaymentTransactionId] =
+                    (removedPerRepayment[alloc.repaymentTransactionId] ?: 0L) + alloc.allocatedAmountMinor
+            }
+        }
+        val repaymentsToDelete = mutableListOf<Transaction>()
+        for ((repaymentId, removedAmount) in removedPerRepayment) {
+            val repayment = transactionDao.getById(repaymentId) ?: continue
+            if (linkedIds.contains(repaymentId)) continue
+            val allocatedElsewhere = repaymentAllocationDao.getForRepayment(repaymentId)
+                .filter { it.targetTransactionId !in linkedIds }
+                .sumOf { it.allocatedAmountMinor }
+            if (allocatedElsewhere == 0L && repayment.amountMinor <= removedAmount) repaymentsToDelete.add(repayment)
+        }
+
+        for (id in linkedIds) transactionDao.getById(id)?.let { transactionDao.delete(it) } // allocations cascade
+        for (repayment in repaymentsToDelete) transactionDao.getById(repayment.id)?.let { transactionDao.delete(it) }
+        splitDao.deleteRecord(record) // participants cascade
     }
 
     private suspend fun getOrCreateMeAccount(): Long {

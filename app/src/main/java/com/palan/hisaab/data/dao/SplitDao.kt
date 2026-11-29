@@ -64,4 +64,8 @@ interface SplitDao {
 
     @androidx.room.Update
     suspend fun updateRecord(record: SplitRecord)
+
+    /** Participants cascade-delete with their record (foreign key). */
+    @androidx.room.Delete
+    suspend fun deleteRecord(record: SplitRecord)
 }
