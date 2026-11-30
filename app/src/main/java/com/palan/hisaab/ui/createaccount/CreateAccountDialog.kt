@@ -1,6 +1,11 @@
 package com.palan.hisaab.ui.createaccount
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Contacts
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import com.palan.hisaab.ui.common.rememberContactPicker
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
@@ -25,12 +30,24 @@ fun CreateAccountDialog(
     var name by remember { mutableStateOf("") }
     var startingBalance by remember { mutableStateOf("") }
     var phoneNumber by remember { mutableStateOf("") }
+    // Fills name and phone from a chosen contact; both stay editable afterwards.
+    val pickContact = rememberContactPicker { contact ->
+        name = contact.name
+        phoneNumber = contact.phone
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("New Account") },
         text = {
             Column {
+                OutlinedButton(
+                    onClick = pickContact,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+                ) {
+                    Icon(Icons.Filled.Contacts, contentDescription = null)
+                    Text("  Pick from contacts")
+                }
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },

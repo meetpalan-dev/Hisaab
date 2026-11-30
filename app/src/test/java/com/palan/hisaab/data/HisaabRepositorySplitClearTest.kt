@@ -116,4 +116,31 @@ class HisaabRepositorySplitClearTest {
         val paidBack = splitRoleStatus(repository.computeSplitStatus(db.splitDao().getAllOnce().first { it.record.description == "Cab" }))
         assertEquals("Me: Paid back", paidBack.text)
     }
+
+    @Test
+    fun someoneElsePaid_myShareIsPayBack_andRepaymentIsASettlementRecord() = runTest {
+        repository.applySplit(
+            description = "Cab",
+            shares = listOf(
+                SplitShare(name = "Me", amountMinor = rupees(500), isSelf = true),
+                SplitShare(name = "D", amountMinor = rupees(500))
+            ),
+            payerName = "D",
+            date = 2_000L
+        )
+        val dAccount = db.accountDao().getAllOnce().first { it.name == "D" }
+        val share = db.transactionDao().getForAccountOnce(dAccount.id).single()
+        // The RECEIVED-typed share is flagged as a pay-back (I owe D; I never received money).
+        assertTrue(share.id in repository.observeSplitAccountInfo(dAccount.id).first().payBackIds)
+
+        repository.setSettled(share, true)
+        val repayment = db.transactionDao().getForAccountOnce(dAccount.id).single { it.isRepayment }
+        val state = com.palan.hisaab.viewmodel.AccountUiState(
+            transactions = db.transactionDao().getForAccountOnce(dAccount.id)
+        )
+        // Both the settled share and its repayment record sit in Cleared; nothing is left in Active.
+        assertTrue(state.activeTransactions.isEmpty())
+        assertEquals(2, state.clearedTransactions.size)
+        assertTrue(state.isCleared(repayment))
+    }
 }

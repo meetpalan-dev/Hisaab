@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PersonAdd
@@ -130,6 +131,15 @@ fun SplitExpenseScreen(
         participantInput = ""
     }
 
+    // Add a participant straight from the phone's contacts: an existing account with the same name
+    // (or phone) is reused, otherwise it joins as a new person carrying their number.
+    val pickContact = com.palan.hisaab.ui.common.rememberContactPicker { contact ->
+        val match = allAccounts.firstOrNull { it.name.equals(contact.name, ignoreCase = true) } ?: allAccounts.firstOrNull {
+            contact.phone.length >= 7 && it.phoneNumber?.filter { c -> c.isDigit() }?.takeLast(10) == contact.phone.filter { c -> c.isDigit() }.takeLast(10)
+        }
+        addParticipant(match?.name ?: contact.name, match?.id, match?.phoneNumber ?: contact.phone.ifBlank { null })
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -159,7 +169,8 @@ fun SplitExpenseScreen(
                                         name = participants[i].name,
                                         amountMinor = minor,
                                         existingAccountId = participants[i].existingAccountId,
-                                        isSelf = participants[i].isSelf
+                                        isSelf = participants[i].isSelf,
+                                        phoneNumber = participants[i].phoneNumber
                                     )
                                 },
                                 payerName = payerName,
@@ -250,15 +261,20 @@ fun SplitExpenseScreen(
                     placeholder = { Text("Search or add person…") },
                     singleLine = true,
                     trailingIcon = {
-                        IconButton(
-                            onClick = {
-                                if (participantInput.isNotBlank()) {
-                                    val exact = allAccounts.firstOrNull { it.name.equals(participantInput.trim(), ignoreCase = true) }
-                                    addParticipant(participantInput, exact?.id, exact?.phoneNumber)
-                                }
-                            },
-                            enabled = participantInput.isNotBlank()
-                        ) { Icon(Icons.Filled.Add, contentDescription = "Add person") }
+                        Row {
+                            IconButton(onClick = pickContact) {
+                                Icon(Icons.Filled.Contacts, contentDescription = "Pick from contacts")
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (participantInput.isNotBlank()) {
+                                        val exact = allAccounts.firstOrNull { it.name.equals(participantInput.trim(), ignoreCase = true) }
+                                        addParticipant(participantInput, exact?.id, exact?.phoneNumber)
+                                    }
+                                },
+                                enabled = participantInput.isNotBlank()
+                            ) { Icon(Icons.Filled.Add, contentDescription = "Add person") }
+                        }
                     },
                     modifier = Modifier.fillMaxWidth()
                 )

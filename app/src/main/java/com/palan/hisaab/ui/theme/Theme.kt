@@ -31,6 +31,8 @@ val GoldSoft = Color(0xFFE8BC7A)
 val Cream = Color(0xFFF0EADE)
 val GreenReceived = Color(0xFF3DBE7A)
 val RedSpent = Color(0xFFE0604F)
+/** A split share I owe back to whoever paid — owed like a spend, but distinct from an ordinary red expense and never green. */
+val SplitPayBack = Color(0xFFE59A2F)
 val MutedText = Color(0xFF9AA0AE)
 val Outline = Color(0xFF3A3F4D)
 

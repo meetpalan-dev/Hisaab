@@ -431,7 +431,7 @@ class HisaabRepository(private val db: AppDatabase) {
         var payerAccountId: Long? = null
         if (!payerIsSelf) {
             val payerShare = shares.firstOrNull { it.name.equals(payerName, ignoreCase = true) }
-            payerAccountId = payerShare?.existingAccountId ?: accountDao.insert(Account(name = payerName))
+            payerAccountId = payerShare?.existingAccountId ?: accountDao.insert(Account(name = payerName, phoneNumber = payerShare?.phoneNumber?.ifBlank { null }))
         }
 
         // If I'm the payer, record the FULL amount up front as one combined entry.
@@ -474,7 +474,7 @@ class HisaabRepository(private val db: AppDatabase) {
                     payerIsSelf -> {
                         // I paid, they owe me -- I spent this amount on their behalf, so it's a
                         // plain Spent entry on their account (settled later by a Received repayment).
-                        val accountId = share.existingAccountId ?: accountDao.insert(Account(name = share.name))
+                        val accountId = share.existingAccountId ?: accountDao.insert(Account(name = share.name, phoneNumber = share.phoneNumber?.ifBlank { null }))
                         linkedTransactionId = transactionDao.insert(
                             Transaction(accountId = accountId, type = TransactionType.SPENT, amountMinor = share.amountMinor, description = label, date = date)
                         )
@@ -528,9 +528,13 @@ class HisaabRepository(private val db: AppDatabase) {
         // expense I already covered myself, not something outstanding. It reads as 0 remaining
         // (so the row moves from Active to Cleared) rather than lingering as an unpaid remainder.
         // The account *balance* is unaffected: see [splitBalanceRemaining], which keeps my share.
-        if (othersRemaining(record) == 0L) return 0L
+        if (hasTrackedOthers(record) && othersRemaining(record) == 0L) return 0L
         return splitBalanceRemaining(txn, record)
     }
+
+    /** True when at least one other participant's share is tracked as a transaction — "everyone has settled" only means something if someone actually owed. */
+    private suspend fun hasTrackedOthers(record: com.palan.hisaab.data.dao.SplitRecordWithParticipants): Boolean =
+        record.participants.any { p -> !p.isPayer && p.transactionId?.let { transactionDao.getById(it) } != null }
 
     /** What the other participants still owe on a Me-paid split (0 when everyone has settled, or when nobody's share is tracked). */
     private suspend fun othersRemaining(record: com.palan.hisaab.data.dao.SplitRecordWithParticipants): Long {
@@ -578,17 +582,28 @@ class HisaabRepository(private val db: AppDatabase) {
         }
 
     /**
-     * For every Me-paid Split total in [accountId], what it actually costs me right now (my own
-     * share plus whatever others still owe) — the same figure the balance uses, as opposed to the
-     * full amount fronted. Lets "Spent this month" on the Me account count a split at its real cost.
+     * Split-related display facts for one account, kept in a single flow:
+     *  - [SplitAccountInfo.effectiveCosts]: for each Me-paid Split total, what it really costs me
+     *    right now (own share + what others still owe) — the figure the balance uses, not the full
+     *    amount fronted. Lets "Spent this month" on Me count a split at its real cost.
+     *  - [SplitAccountInfo.payBackIds]: the "I owe the payer" share transactions — a split someone
+     *    else paid, recorded on that person's account. I never received that money, so the UI shows
+     *    them as owed (-) in a pay-back colour rather than as a green received amount.
      */
-    fun observeSplitEffectiveCosts(accountId: Long): Flow<Map<Long, Long>> =
+    fun observeSplitAccountInfo(accountId: Long): Flow<SplitAccountInfo> =
         transactionDao.observeForAccount(accountId).map { txns ->
-            txns.mapNotNull { txn ->
-                if (txn.type != TransactionType.SPENT) return@mapNotNull null
-                val record = splitDao.findByMeTransactionId(txn.id) ?: return@mapNotNull null
-                txn.id to splitBalanceRemaining(txn, record)
-            }.toMap()
+            val costs = mutableMapOf<Long, Long>()
+            val payBack = mutableSetOf<Long>()
+            for (txn in txns) {
+                if (txn.type == TransactionType.SPENT) {
+                    val record = splitDao.findByMeTransactionId(txn.id) ?: continue
+                    costs[txn.id] = splitBalanceRemaining(txn, record)
+                } else if (txn.type == TransactionType.RECEIVED && !txn.isRepayment) {
+                    val record = splitDao.findByParticipantTransactionId(txn.id) ?: continue
+                    if (record.record.meTransactionId == null) payBack.add(txn.id)
+                }
+            }
+            SplitAccountInfo(costs, payBack)
         }
 
     /** One-shot suspend snapshot of [observeSplitTotalOverrides] — used where a Flow isn't convenient (e.g. building a confirmation dialog). */
@@ -1053,7 +1068,9 @@ data class SplitShare(
     val name: String,
     val amountMinor: Long,
     val existingAccountId: Long? = null,
-    val isSelf: Boolean = false
+    val isSelf: Boolean = false,
+    /** Saved on the account if this share's account has to be created (e.g. a contact picked from the phone). */
+    val phoneNumber: String? = null
 )
 
 /** What [HisaabRepository.applySplit] actually did: which accounts got a real transaction posted, and which participants' shares couldn't be (a debt between two people neither of whom is "Me"). */
@@ -1101,3 +1118,6 @@ data class BackupRestoreResult(
 /** JSON null, a missing key, and a blank string all read as "no value" — `optString` alone would turn a JSON null into the literal text "null". */
 private fun org.json.JSONObject.optNullableString(name: String): String? =
     if (isNull(name)) null else optString(name).takeIf { it.isNotBlank() }
+
+/** See [HisaabRepository.observeSplitAccountInfo]. */
+data class SplitAccountInfo(val effectiveCosts: Map<Long, Long>, val payBackIds: Set<Long>)

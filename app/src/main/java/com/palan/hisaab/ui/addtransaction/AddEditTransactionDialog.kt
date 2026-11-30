@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.CurrencyRupee
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DoneAll
@@ -46,18 +48,19 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,7 +81,6 @@ import com.palan.hisaab.ui.theme.GreenReceived
 import com.palan.hisaab.ui.theme.RedSpent
 import com.palan.hisaab.util.Money
 import com.palan.hisaab.util.toDisplayString
-import kotlinx.coroutines.launch
 import java.util.Date
 
 /** The category names offered in the picker (see [CATEGORY_STYLES]). Transactions store just the name, so older free-text categories still display. */
@@ -139,13 +141,13 @@ fun AddEditTransactionDialog(
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 TypeSegment(selected = type, onSelect = { type = it })
 
-                // -- The essentials: amount, what it was, when --
+                // -- The essentials: amount, what it was, when. Every row shares one look: a leading icon, then the value. --
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = { amountText = it },
                     label = { Text("Amount") },
-                    prefix = { Text("₹ ") },
-                    textStyle = MaterialTheme.typography.headlineSmall,
+                    leadingIcon = { Icon(Icons.Filled.CurrencyRupee, contentDescription = null) },
+                    textStyle = MaterialTheme.typography.titleLarge,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
@@ -155,16 +157,16 @@ fun AddEditTransactionDialog(
                     value = description,
                     onValueChange = { description = it },
                     label = { Text("Description") },
-                    placeholder = { Text("What was this for?") },
                     leadingIcon = { Icon(Icons.Filled.EditNote, contentDescription = null) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
                 )
 
                 FieldRow(
                     icon = { Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                     onClick = { showDatePicker = true },
-                    modifier = Modifier.padding(top = 4.dp),
+                    bordered = true,
+                    modifier = Modifier.padding(top = 10.dp),
                     trailing = if (date != null) {
                         {
                             IconButton(onClick = { date = null }, modifier = Modifier.size(32.dp)) {
@@ -183,6 +185,8 @@ fun AddEditTransactionDialog(
                         else Icon(Icons.Filled.MoreHoriz, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     },
                     onClick = { showCategorySheet = true },
+                    bordered = true,
+                    modifier = Modifier.padding(top = 10.dp),
                     trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                 ) {
                     Text("Category (optional)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -212,26 +216,29 @@ fun AddEditTransactionDialog(
                     }
                 }
 
-                // -- Actions on an existing transaction --
+                // -- Actions on an existing transaction: one compact row of icon buttons, lit when on --
                 if (onToggleStar != null || onTogglePin != null || onToggleArchive != null || onToggleSettled != null || onDelete != null) {
                     SectionLabel("Actions")
-                    if (onToggleStar != null) {
-                        val starred = existing?.starred == true
-                        ActionRow(if (starred) Icons.Filled.Star else Icons.Filled.StarBorder, if (starred) "Remove star" else "Star transaction", onClick = onToggleStar)
-                    }
-                    if (onTogglePin != null) {
-                        ActionRow(Icons.Filled.PushPin, if (existing?.pinned == true) "Unpin" else "Pin to top", onClick = onTogglePin)
-                    }
-                    if (onToggleArchive != null) {
-                        val archived = existing?.archived == true
-                        ActionRow(if (archived) Icons.Filled.Unarchive else Icons.Filled.Archive, if (archived) "Unarchive" else "Archive", onClick = onToggleArchive)
-                    }
-                    if (onToggleSettled != null) {
-                        val settled = existing?.settled == true
-                        ActionRow(if (settled) Icons.Filled.Restore else Icons.Filled.Check, if (settled) "Restore to Active" else "Mark as Settled", onClick = onToggleSettled)
-                    }
-                    if (onDelete != null) {
-                        ActionRow(Icons.Filled.Delete, "Delete transaction", onClick = onDelete, color = MaterialTheme.colorScheme.error)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        if (onToggleStar != null) {
+                            val starred = existing?.starred == true
+                            ActionIcon(if (starred) Icons.Filled.Star else Icons.Filled.StarBorder, if (starred) "Remove star" else "Star transaction", active = starred, onClick = onToggleStar)
+                        }
+                        if (onTogglePin != null) {
+                            val pinned = existing?.pinned == true
+                            ActionIcon(Icons.Filled.PushPin, if (pinned) "Unpin" else "Pin to top", active = pinned, onClick = onTogglePin)
+                        }
+                        if (onToggleArchive != null) {
+                            val archived = existing?.archived == true
+                            ActionIcon(if (archived) Icons.Filled.Unarchive else Icons.Filled.Archive, if (archived) "Unarchive" else "Archive", active = archived, onClick = onToggleArchive)
+                        }
+                        if (onToggleSettled != null) {
+                            val settled = existing?.settled == true
+                            ActionIcon(if (settled) Icons.Filled.Restore else Icons.Filled.Check, if (settled) "Restore to Active" else "Mark as Settled", active = settled, onClick = onToggleSettled)
+                        }
+                        if (onDelete != null) {
+                            ActionIcon(Icons.Filled.Delete, "Delete transaction", active = false, onClick = onDelete, tint = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
             }
@@ -334,15 +341,20 @@ private fun FieldRow(
     icon: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    bordered: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
 ) {
+    // Bordered rows match the outlined text fields above them (same corner, outline and 56dp height),
+    // so the whole form lines up as one column.
+    val shape = RoundedCornerShape(if (bordered) 4.dp else 12.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(shape)
+            .then(if (bordered) Modifier.border(1.dp, MaterialTheme.colorScheme.outline, shape) else Modifier)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 4.dp, vertical = 10.dp),
+            .then(if (bordered) Modifier.padding(horizontal = 12.dp).height(56.dp) else Modifier.padding(horizontal = 4.dp, vertical = 10.dp)),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(modifier = Modifier.width(36.dp), contentAlignment = Alignment.CenterStart) { icon() }
@@ -363,67 +375,98 @@ private fun ToggleRow(icon: ImageVector, title: String, subtitle: String, checke
     }
 }
 
+/** One icon in the Actions row: tonal-filled when switched on (starred, pinned, archived, settled), plain when off. */
 @Composable
-private fun ActionRow(icon: ImageVector, label: String, onClick: () -> Unit, color: Color = MaterialTheme.colorScheme.onSurface) {
-    FieldRow(
-        icon = { Icon(icon, contentDescription = null, tint = if (color == MaterialTheme.colorScheme.onSurface) MaterialTheme.colorScheme.onSurfaceVariant else color) },
-        onClick = onClick
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyLarge, color = color)
+private fun ActionIcon(
+    icon: ImageVector,
+    description: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant
+) {
+    if (active) {
+        FilledTonalIconButton(onClick = onClick) {
+            Icon(icon, contentDescription = description, tint = MaterialTheme.colorScheme.primary)
+        }
+    } else {
+        IconButton(onClick = onClick) {
+            Icon(icon, contentDescription = description, tint = tint)
+        }
     }
 }
 
-/** Bottom sheet of colour-coded category icons in a grid. Tapping the selected one again clears the category. */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Colour-coded category grid, anchored to the bottom of the screen. Built on its own [Dialog]
+ * window rather than ModalBottomSheet: a bottom sheet's window sits *beneath* the Add/Edit dialog
+ * that opened it, so it appeared behind it. A dialog opened later always stacks on top, and tapping
+ * the dim area closes only this picker, never the form underneath. Tapping the selected category
+ * again clears it.
+ */
 @Composable
 private fun CategorySheet(selected: String?, onSelect: (String?) -> Unit, onDismiss: () -> Unit) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
     val selectedStyle = categoryStyleFor(selected)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-            verticalAlignment = Alignment.CenterVertically
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
+            contentAlignment = Alignment.BottomCenter
         ) {
-            Text("Select Category", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            IconButton(onClick = { scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() } }) {
-                Icon(Icons.Filled.Close, contentDescription = "Close")
-            }
-        }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(4),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            items(CATEGORY_STYLES) { style ->
-                val isSelected = selectedStyle?.name.equals(style.name, ignoreCase = true)
-                Column(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onSelect(if (isSelected) null else style.name) }
-                        .padding(vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(56.dp)
-                            .then(if (isSelected) Modifier.border(BorderStroke(2.dp, style.color), CircleShape) else Modifier),
-                        contentAlignment = Alignment.Center
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    // Swallow taps on the sheet itself so they don't count as taps on the dim area.
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {}),
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow
+            ) {
+                Column(modifier = Modifier.padding(top = 16.dp, bottom = 24.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        CategoryBadge(style.icon, style.color, size = 50.dp)
+                        Text("Select Category", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, contentDescription = "Close") }
                     }
-                    Text(
-                        style.name,
-                        style = MaterialTheme.typography.labelSmall,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 6.dp)
-                    )
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(4),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(CATEGORY_STYLES) { style ->
+                            val isSelected = selectedStyle?.name.equals(style.name, ignoreCase = true)
+                            Column(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onSelect(if (isSelected) null else style.name) }
+                                    .padding(vertical = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(56.dp)
+                                        .then(if (isSelected) Modifier.border(BorderStroke(2.dp, style.color), CircleShape) else Modifier),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CategoryBadge(style.icon, style.color, size = 50.dp)
+                                }
+                                Text(
+                                    style.name,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(top = 6.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
-        Spacer(Modifier.height(24.dp))
     }
 }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -76,7 +77,18 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.palan.hisaab.data.HisaabRepository
 import com.palan.hisaab.data.RepaymentResult
 import com.palan.hisaab.data.MessageApp
+import com.palan.hisaab.ui.common.CategoryBadge
 import com.palan.hisaab.ui.common.MeAvatar
+import com.palan.hisaab.ui.theme.SplitPayBack
+import androidx.compose.material.icons.automirrored.filled.CallSplit
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material3.OutlinedIconToggleButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.graphics.lerp
 import com.palan.hisaab.ui.common.TransactionLeadingIcon
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -110,10 +122,11 @@ private const val PINNED_GROUP = "Pinned"
 private val StarAmber = Color(0xFFF2B53C)
 
 /** A swipe only makes sense on a row it can change: Settle on an already-cleared one (or Restore on an active one) is simply not offered there. */
-private fun SwipeAction.appliesTo(cleared: Boolean): Boolean = when (this) {
+private fun SwipeAction.appliesTo(cleared: Boolean, isRepayment: Boolean): Boolean = when (this) {
     SwipeAction.NONE -> false
-    SwipeAction.SETTLE -> !cleared
-    SwipeAction.RESTORE -> cleared
+    // A repayment is a settlement record, not something to settle or restore itself.
+    SwipeAction.SETTLE -> !cleared && !isRepayment
+    SwipeAction.RESTORE -> cleared && !isRepayment
     else -> true
 }
 
@@ -401,7 +414,7 @@ fun AccountScreen(
                         val allVisibleSelected = visibleTransactions.isNotEmpty() && visibleTransactions.all { it.id in selectedIds }
                         TextButton(onClick = {
                             selectedIds = if (allVisibleSelected) emptySet() else visibleTransactions.map { it.id }.toSet()
-                        }) { Text(if (allVisibleSelected) "None" else "All") }
+                        }) { Text(if (allVisibleSelected) "Select none" else "Select all") }
                         IconButton(onClick = { showSelectionShareMenu = true }, enabled = selectedIds.isNotEmpty()) {
                             Icon(Icons.Filled.Share, contentDescription = "Share selected")
                         }
@@ -433,14 +446,6 @@ fun AccountScreen(
                             Icon(Icons.Filled.MoreVert, contentDescription = "More")
                         }
                         DropdownMenu(expanded = showAccountMenu, onDismissRequest = { showAccountMenu = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Select transactions") },
-                                onClick = {
-                                    showAccountMenu = false
-                                    selectionMode = true
-                                    filter = HistoryFilter.ALL
-                                }
-                            )
                             DropdownMenuItem(
                                 text = { Text(if (accountView == AccountView.ARCHIVED) "Back to transactions" else "Archived transactions") },
                                 onClick = {
@@ -493,13 +498,43 @@ fun AccountScreen(
                     TextButton(onClick = { accountView = AccountView.TABS }) { Text("Done") }
                 }
             } else if (state.transactions.isNotEmpty()) {
-                TabRow(selectedTabIndex = filter.ordinal) {
-                    HistoryFilter.entries.forEach { f ->
-                        Tab(
-                            selected = filter == f,
-                            onClick = { filter = f },
-                            text = { Text(f.label) }
+                // Same pattern as the Home screen's action row: two primary views side by side, and a
+                // small icon toggle for the secondary "All" history view. Active / Cleared are strict
+                // opposites; All is everything (Active + Cleared) and lights up when selected.
+                val scheme = MaterialTheme.colorScheme
+                val accentContainer = lerp(scheme.surface, scheme.primary, 0.26f)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.normal, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf(HistoryFilter.ACTIVE, HistoryFilter.CLEARED).forEach { f ->
+                        if (filter == f) {
+                            Button(
+                                onClick = { filter = f },
+                                modifier = Modifier.weight(1f).height(44.dp),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = accentContainer, contentColor = scheme.onSurface)
+                            ) { Text(f.label, fontWeight = FontWeight.SemiBold) }
+                        } else {
+                            OutlinedButton(
+                                onClick = { filter = f },
+                                modifier = Modifier.weight(1f).height(44.dp),
+                                shape = RoundedCornerShape(14.dp)
+                            ) { Text(f.label) }
+                        }
+                    }
+                    OutlinedIconToggleButton(
+                        checked = filter == HistoryFilter.ALL,
+                        onCheckedChange = { filter = if (it) HistoryFilter.ALL else HistoryFilter.ACTIVE },
+                        modifier = Modifier.size(44.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = IconButtonDefaults.outlinedIconToggleButtonColors(
+                            checkedContainerColor = accentContainer,
+                            checkedContentColor = scheme.primary
                         )
+                    ) {
+                        Icon(Icons.Filled.History, contentDescription = "All transactions")
                     }
                 }
             }
@@ -527,10 +562,20 @@ fun AccountScreen(
                     groupedTransactions.forEach { (month, txnsInMonth) ->
                         if (month.isNotEmpty()) {
                             item(key = "header_$month") {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                val monthIds = txnsInMonth.map { it.id }
+                                val picked = monthIds.count { it in selectedIds }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        // While selecting, tapping a heading toggles everything under it.
+                                        .then(
+                                            if (selectionMode) Modifier.clickable {
+                                                selectedIds = if (picked == monthIds.size) selectedIds - monthIds.toSet() else selectedIds + monthIds
+                                            } else Modifier
+                                        ),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     if (selectionMode) {
-                                        val monthIds = txnsInMonth.map { it.id }
-                                        val picked = monthIds.count { it in selectedIds }
                                         androidx.compose.material3.TriStateCheckbox(
                                             state = when (picked) {
                                                 0 -> androidx.compose.ui.state.ToggleableState.Off
@@ -564,6 +609,7 @@ fun AccountScreen(
                                         remainingMinor = state.remainingFor(txn),
                                         isPartiallyPaid = state.isPartiallyPaid(txn),
                                         cleared = state.isCleared(txn),
+                                        payBack = txn.id in state.splitPayBackIds,
                                         showCategory = settings.showCategories,
                                         leftToRight = if (swipesOn) swipeConfig.leftToRight else SwipeAction.NONE,
                                         rightToLeft = if (swipesOn) swipeConfig.rightToLeft else SwipeAction.NONE,
@@ -575,6 +621,13 @@ fun AccountScreen(
                                                     val split = repository.findSplitForTransaction(txn.id)
                                                     if (split != null) onOpenSplitDetails(split.record.id) else editingTransaction = txn
                                                 }
+                                            }
+                                        },
+                                        onLongClick = {
+                                            // Long-press starts multi-select, like long-pressing an account on Home.
+                                            if (!selectionMode) {
+                                                selectionMode = true
+                                                selectedIds = setOf(txn.id)
                                             }
                                         },
                                         onSwipeAction = { action -> performSwipe(txn, action) }
@@ -889,17 +942,19 @@ private fun SwipeableTransactionRow(
     remainingMinor: Long,
     isPartiallyPaid: Boolean,
     cleared: Boolean,
+    payBack: Boolean,
     showCategory: Boolean,
     leftToRight: SwipeAction,
     rightToLeft: SwipeAction,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onSwipeAction: (SwipeAction) -> Unit
 ) {
     // A Me-paid split whose other shares are all in counts as cleared too, even though it isn't flagged settled.
-    val right = if (leftToRight.appliesTo(cleared)) leftToRight else SwipeAction.NONE
-    val left = if (rightToLeft.appliesTo(cleared)) rightToLeft else SwipeAction.NONE
+    val right = if (leftToRight.appliesTo(cleared, transaction.isRepayment)) leftToRight else SwipeAction.NONE
+    val left = if (rightToLeft.appliesTo(cleared, transaction.isRepayment)) rightToLeft else SwipeAction.NONE
     if (right == SwipeAction.NONE && left == SwipeAction.NONE) {
-        TransactionRow(transaction, remainingMinor, isPartiallyPaid, cleared, showCategory, onClick)
+        TransactionRow(transaction, remainingMinor, isPartiallyPaid, cleared, payBack, showCategory, onClick, onLongClick)
         return
     }
     val offsetX = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -948,19 +1003,22 @@ private fun SwipeableTransactionRow(
                     }
                 )
         ) {
-            TransactionRow(transaction, remainingMinor, isPartiallyPaid, cleared, showCategory, onClick)
+            TransactionRow(transaction, remainingMinor, isPartiallyPaid, cleared, payBack, showCategory, onClick, onLongClick)
         }
     }
 }
 
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 private fun TransactionRow(
     transaction: Transaction,
     remainingMinor: Long,
     isPartiallyPaid: Boolean,
     cleared: Boolean,
+    payBack: Boolean,
     showCategory: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
 ) {
     val isPositive = (transaction.type == TransactionType.RECEIVED && !transaction.isLoan) ||
         (transaction.type == TransactionType.SPENT && transaction.isLoan)
@@ -968,12 +1026,15 @@ private fun TransactionRow(
         transaction.isLoan && transaction.type == TransactionType.SPENT -> "Loan given"
         transaction.isLoan && transaction.type == TransactionType.RECEIVED -> "Loan taken"
         transaction.isRepayment -> "Repayment"
+        payBack -> "Split pay-back"
         else -> null
     }
     val dimmed = cleared
     Card(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
     ) {
@@ -982,7 +1043,13 @@ private fun TransactionRow(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TransactionLeadingIcon(transaction, showCategory = showCategory, dimmed = dimmed)
+            if (payBack) {
+                androidx.compose.foundation.layout.Box(modifier = Modifier.alpha(if (dimmed) 0.5f else 1f)) {
+                    CategoryBadge(Icons.AutoMirrored.Filled.CallSplit, SplitPayBack)
+                }
+            } else {
+                TransactionLeadingIcon(transaction, showCategory = showCategory, dimmed = dimmed)
+            }
             androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1026,9 +1093,12 @@ private fun TransactionRow(
                 }
             }
             Text(
-                text = Money.formatSigned(transaction.amountMinor, transaction.type, transaction.isLoan),
+                // A split I owe back to the payer reads as owed (-), in its own colour — I never received that money.
+                text = if (payBack) "- ${Money.format(transaction.amountMinor)}"
+                    else Money.formatSigned(transaction.amountMinor, transaction.type, transaction.isLoan),
                 fontWeight = FontWeight.Bold,
                 color = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant
+                        else if (payBack) SplitPayBack
                         else if (isPositive) GreenReceived else RedSpent
             )
         }

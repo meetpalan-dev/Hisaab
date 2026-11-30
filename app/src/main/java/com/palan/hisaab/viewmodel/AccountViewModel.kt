@@ -28,7 +28,9 @@ data class AccountUiState(
     /** For a Split's combined "Me" total transaction (see HisaabRepository.applySplit), its live recomputed remaining amount — overrides the normal allocation-based calculation for that one transaction id. Updates live, including when the recovery happens on a different account entirely. */
     val splitTotalOverrides: Map<Long, Long> = emptyMap(),
     /** For a Me-paid Split total: what it really costs me (own share + what others still owe), as the balance counts it — not the full amount fronted. */
-    val splitEffectiveCosts: Map<Long, Long> = emptyMap()
+    val splitEffectiveCosts: Map<Long, Long> = emptyMap(),
+    /** Split shares I owe back to whoever paid — shown as owed (-) in a pay-back colour, never as green received. */
+    val splitPayBackIds: Set<Long> = emptySet()
 ) {
     val balance: Long get() = initialBalance + received - spent + loanGiven - loanTaken
     val hasLoans: Boolean get() = loanGiven != 0L || loanTaken != 0L
@@ -59,11 +61,11 @@ data class AccountUiState(
 
     /** Active = outstanding, not yet cleared. Cleared = manually or fully settled. Applies uniformly to every transaction type. Archived transactions are hidden from all three tabs (see [archivedTransactions]). */
     /**
-     * Cleared = marked settled, or a Me-paid Split total that nobody owes anything on any more
+     * Cleared = marked settled, a repayment (a settlement record, never an outstanding item in its own right), or a Me-paid Split total that nobody owes anything on any more
      * ([splitTotalOverrides] reads 0) — what's left of such a total is just my own share, which I
      * covered myself, so it shouldn't sit in Active as an unpaid remainder.
      */
-    fun isCleared(t: Transaction): Boolean = t.settled || splitTotalOverrides[t.id] == 0L
+    fun isCleared(t: Transaction): Boolean = t.settled || t.isRepayment || splitTotalOverrides[t.id] == 0L
 
     val unarchivedTransactions: List<Transaction> get() = transactions.filter { !it.archived }
     val activeTransactions: List<Transaction> get() = transactions.filter { !isCleared(it) && !it.archived }
@@ -83,8 +85,8 @@ class AccountViewModel(
         repository.observeAccountSummaryById(accountId),
         repository.observeAllocatedSums(accountId),
         repository.observeSplitTotalOverrides(accountId),
-        repository.observeSplitEffectiveCosts(accountId)
-    ) { transactions, summary, allocated, splitOverrides, splitCosts ->
+        repository.observeSplitAccountInfo(accountId)
+    ) { transactions, summary, allocated, splitOverrides, splitInfo ->
         AccountUiState(
             accountName = summary.account.name,
             phoneNumber = summary.account.phoneNumber,
@@ -96,7 +98,8 @@ class AccountViewModel(
             transactions = transactions.filter { it.type != TransactionType.INITIAL_BALANCE },
             allocatedByTransactionId = allocated,
             splitTotalOverrides = splitOverrides,
-            splitEffectiveCosts = splitCosts
+            splitEffectiveCosts = splitInfo.effectiveCosts,
+            splitPayBackIds = splitInfo.payBackIds
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AccountUiState())
 
