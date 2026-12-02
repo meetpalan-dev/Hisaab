@@ -111,7 +111,7 @@ private val GUIDE_PAGES = listOf(
  * A short swipeable walkthrough of how Hisaab works. Shown once on first launch and reachable any
  * time from Settings. [onFinish] fires on Skip, on the last page's button, and on Back.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun GuideScreen(onFinish: () -> Unit) {
     val pagerState = rememberPagerState(pageCount = { GUIDE_PAGES.size })
