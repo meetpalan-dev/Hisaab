@@ -60,6 +60,8 @@ data class HisaabSettings(
     val hideZeroBalanceAccounts: Boolean = false,
     /** Keeps the protected "Me" account at the very top of the Home list, above pinned accounts. */
     val pinMeToTop: Boolean = true,
+    /** Whether the first-run guide has been shown. Defaults to true so nothing flashes before settings finish loading; a fresh install reads false. */
+    val guideSeen: Boolean = true,
     // Sharing
     val messageApp: MessageApp = MessageApp.ASK,
     // Misc (existing)
@@ -80,6 +82,7 @@ class SettingsRepository(private val context: Context) {
         val UNDO_ENABLED = booleanPreferencesKey("undo_enabled")
         val HIDE_ZERO_BALANCE = booleanPreferencesKey("hide_zero_balance_accounts")
         val PIN_ME_TO_TOP = booleanPreferencesKey("pin_me_to_top")
+        val GUIDE_SEEN = booleanPreferencesKey("guide_seen")
         fun swipeKey(tab: SwipeTab, leftToRight: Boolean) =
             stringPreferencesKey("swipe_${tab.name.lowercase()}_${if (leftToRight) "ltr" else "rtl"}")
         val MESSAGE_APP = stringPreferencesKey("message_app")
@@ -105,6 +108,7 @@ class SettingsRepository(private val context: Context) {
             undoEnabled = prefs[Keys.UNDO_ENABLED] ?: true,
             hideZeroBalanceAccounts = prefs[Keys.HIDE_ZERO_BALANCE] ?: false,
             pinMeToTop = prefs[Keys.PIN_ME_TO_TOP] ?: true,
+            guideSeen = prefs[Keys.GUIDE_SEEN] ?: false,
             messageApp = prefs[Keys.MESSAGE_APP]?.let { runCatching { MessageApp.valueOf(it) }.getOrNull() } ?: MessageApp.ASK,
             autoFillTodayDate = prefs[Keys.AUTO_FILL_DATE] ?: true
         )
@@ -140,6 +144,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setSwipeAction(tab: SwipeTab, leftToRight: Boolean, action: SwipeAction) {
         context.settingsDataStore.edit { it[Keys.swipeKey(tab, leftToRight)] = action.name }
+    }
+
+    suspend fun setGuideSeen(seen: Boolean) {
+        context.settingsDataStore.edit { it[Keys.GUIDE_SEEN] = seen }
     }
 
     suspend fun setPinMeToTop(enabled: Boolean) {

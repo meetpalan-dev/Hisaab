@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.palan.hisaab.data.AccountSummary
 import com.palan.hisaab.data.SplitStatusSummary
+import com.palan.hisaab.data.entity.TransactionType
+import com.palan.hisaab.data.entity.Transaction
 import com.palan.hisaab.data.dao.TransactionWithAccount
 import com.palan.hisaab.data.HisaabRepository
 import com.palan.hisaab.data.entity.Account
@@ -115,6 +117,48 @@ class HomeViewModel(private val repository: HisaabRepository) : ViewModel() {
     /** "Merge with Existing Account" — adds the imported transactions into [accountId], skipping exact duplicates. */
     fun mergeHisab(accountId: Long, parsed: ParsedHisab, onMerged: (addedCount: Int) -> Unit) {
         viewModelScope.launch { onMerged(repository.mergeParsedHisab(accountId, parsed)) }
+    }
+
+    /** Every account (unfiltered), for the New Transaction window's account picker. */
+    val allAccounts: StateFlow<List<Account>> = repository.observeAccounts()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /**
+     * Adds a transaction from the Home screen's New Transaction window. The target is the chosen
+     * existing account, else an account whose name matches what was typed (case-insensitive), else
+     * a brand-new account created right here (with [phone] if one was picked from contacts).
+     * Reports the account's id so the screen can open it.
+     */
+    fun addTransaction(
+        accountName: String,
+        existingAccountId: Long?,
+        phone: String?,
+        type: TransactionType,
+        amountMinor: Long,
+        description: String,
+        date: Long?,
+        category: String?,
+        isLoan: Boolean,
+        onDone: (Long) -> Unit
+    ) {
+        viewModelScope.launch {
+            val name = accountName.trim()
+            val accountId = existingAccountId
+                ?: repository.getAllAccountsOnce().firstOrNull { it.name.equals(name, ignoreCase = true) }?.id
+                ?: repository.createAccount(name, 0L, phone)
+            repository.addTransaction(
+                Transaction(
+                    accountId = accountId,
+                    type = type,
+                    amountMinor = amountMinor,
+                    description = description,
+                    date = date,
+                    category = category,
+                    isLoan = isLoan
+                )
+            )
+            onDone(accountId)
+        }
     }
 
     /** Pins (or unpins) several accounts at once from selection mode. */

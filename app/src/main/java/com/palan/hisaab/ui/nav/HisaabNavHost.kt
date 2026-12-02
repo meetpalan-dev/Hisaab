@@ -1,6 +1,14 @@
 package com.palan.hisaab.ui.nav
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import com.palan.hisaab.ui.guide.GuideScreen
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -20,6 +28,7 @@ object Routes {
     const val ACCOUNT = "account/{accountId}"
     const val SETTINGS = "settings"
     const val SPLIT = "split"
+    const val GUIDE = "guide"
     const val SPLIT_HISTORY = "split_history"
     const val SPLIT_DETAILS = "split_details/{splitId}"
     fun account(id: Long) = "account/$id"
@@ -29,6 +38,12 @@ object Routes {
 @Composable
 fun HisaabNavHost(repository: HisaabRepository, settingsRepository: SettingsRepository) {
     val navController = rememberNavController()
+    val scope = rememberCoroutineScope()
+    // First launch: show the how-to guide once. Defaults to "seen" until settings load, so existing screens never flash.
+    val guideSeen by remember(settingsRepository) { settingsRepository.settings.map { it.guideSeen } }.collectAsState(initial = true)
+    LaunchedEffect(guideSeen) {
+        if (!guideSeen) navController.navigate(Routes.GUIDE)
+    }
 
     NavHost(navController = navController, startDestination = Routes.HOME) {
         composable(Routes.HOME) {
@@ -54,11 +69,18 @@ fun HisaabNavHost(repository: HisaabRepository, settingsRepository: SettingsRepo
                 onOpenSplitDetails = { splitId -> navController.navigate(Routes.splitDetails(splitId)) }
             )
         }
+        composable(Routes.GUIDE) {
+            GuideScreen(onFinish = {
+                scope.launch { settingsRepository.setGuideSeen(true) }
+                navController.popBackStack()
+            })
+        }
         composable(Routes.SETTINGS) {
             SettingsScreen(
                 settingsRepository = settingsRepository,
                 repository = repository,
                 onOpenAccount = { id -> navController.navigate(Routes.account(id)) },
+                onOpenGuide = { navController.navigate(Routes.GUIDE) },
                 onBack = { navController.popBackStack() }
             )
         }

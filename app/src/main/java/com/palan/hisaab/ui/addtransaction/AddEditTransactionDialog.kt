@@ -107,6 +107,10 @@ fun AddEditTransactionDialog(
     onSave: (type: TransactionType, amountMinor: Long, description: String, date: Long?, category: String?, isLoan: Boolean) -> Unit,
     onDelete: (() -> Unit)? = null,
     /** Star / un-star this transaction. Shown above "Mark as Settled" when editing, so a transaction can be starred whether or not Star is assigned to a swipe gesture. */
+    /** Optional extra section shown at the top of the form (the Home screen's New Transaction uses it for choosing the account). */
+    accountSection: (@Composable () -> Unit)? = null,
+    /** Extra gate for Save, e.g. an account must be chosen. */
+    saveEnabled: Boolean = true,
     onToggleStar: (() -> Unit)? = null,
     onTogglePin: (() -> Unit)? = null,
     onToggleArchive: (() -> Unit)? = null,
@@ -137,9 +141,13 @@ fun AddEditTransactionDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (existing == null) "Add Transaction" else "Edit Transaction", fontWeight = FontWeight.SemiBold) },
+        title = { Text(if (existing == null) (if (accountSection != null) "New Transaction" else "Add Transaction") else "Edit Transaction", fontWeight = FontWeight.SemiBold) },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                if (accountSection != null) {
+                    accountSection()
+                    androidx.compose.foundation.layout.Spacer(Modifier.height(16.dp))
+                }
                 TypeSegment(selected = type, onSelect = { type = it })
 
                 // -- The essentials: amount, what it was, when. Every row shares one look: a leading icon, then the value. --
@@ -248,7 +256,7 @@ fun AddEditTransactionDialog(
             TextButton(
                 onClick = {
                     val minor = Money.rupeeStringToMinor(amountText)
-                    if (minor > 0 && description.isNotBlank()) {
+                    if (saveEnabled && minor > 0 && description.isNotBlank()) {
                         if (isRepayment && repaymentEligible) {
                             onStartRepayment?.invoke(type, minor, description.trim(), date)
                         } else {

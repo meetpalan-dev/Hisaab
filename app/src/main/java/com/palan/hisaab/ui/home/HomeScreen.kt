@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -123,6 +124,7 @@ fun HomeScreen(
     val historyShowsSplits by viewModel.historyShowsSplits.collectAsState()
     val query by viewModel.query.collectAsState()
     var showCreateDialog by remember { mutableStateOf(false) }
+    var showNewTransaction by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(setOf<Long>()) }
@@ -204,6 +206,10 @@ fun HomeScreen(
                         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                             if (!historyMode) {
                                 DropdownMenuItem(
+                                    text = { Text("New Account") },
+                                    onClick = { showMenu = false; showCreateDialog = true }
+                                )
+                                DropdownMenuItem(
                                     text = { Text("Select Accounts") },
                                     onClick = { showMenu = false; selectionMode = true }
                                 )
@@ -270,14 +276,14 @@ fun HomeScreen(
                             Text("Split Expense", style = buttonTextStyle, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                         OutlinedButton(
-                            onClick = { showCreateDialog = true },
+                            onClick = { showNewTransaction = true },
                             modifier = Modifier.weight(1f).height(52.dp),
                             shape = RoundedCornerShape(14.dp),
                             contentPadding = tight
                         ) {
-                            Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
-                            Text("New Account", style = buttonTextStyle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text("New Transaction", style = buttonTextStyle, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     } else {
                         // The two creation buttons become view switchers: the active view is filled
@@ -332,7 +338,7 @@ fun HomeScreen(
             } else if (summaries.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        "No accounts yet.\nUse Split Expense or New Account above.",
+                        "No accounts yet.\nTap New Transaction or Split Expense above to start.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
@@ -372,6 +378,64 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    if (showNewTransaction) {
+        val accounts by viewModel.allAccounts.collectAsState()
+        var accountQuery by remember { mutableStateOf("") }
+        var selectedAccountId by remember { mutableStateOf<Long?>(null) }
+        var pickedPhone by remember { mutableStateOf<String?>(null) }
+        // A contact fills the account box: an existing account of that name/number is chosen,
+        // otherwise it becomes the new account's name and number.
+        val pickContact = com.palan.hisaab.ui.common.rememberContactPicker { contact ->
+            val digits = contact.phone.filter { it.isDigit() }.takeLast(10)
+            val match = accounts.firstOrNull { it.name.equals(contact.name, ignoreCase = true) }
+                ?: accounts.firstOrNull { digits.length >= 7 && it.phoneNumber?.filter { c -> c.isDigit() }?.takeLast(10) == digits }
+            accountQuery = match?.name ?: contact.name
+            selectedAccountId = match?.id
+            pickedPhone = if (match == null) contact.phone.ifBlank { null } else null
+        }
+        com.palan.hisaab.ui.addtransaction.AddEditTransactionDialog(
+            existing = null,
+            autoFillTodayDate = settings.autoFillTodayDate,
+            onDismiss = { showNewTransaction = false },
+            accountSection = {
+                com.palan.hisaab.ui.home.AccountPickerSection(
+                    accounts = accounts,
+                    query = accountQuery,
+                    selectedId = selectedAccountId,
+                    onQueryChange = { text ->
+                        accountQuery = text
+                        // Editing the text un-selects, unless it still names the chosen account.
+                        if (accounts.firstOrNull { it.id == selectedAccountId }?.name != text) selectedAccountId = null
+                        pickedPhone = null
+                    },
+                    onSelect = { account ->
+                        accountQuery = account.name
+                        selectedAccountId = account.id
+                        pickedPhone = null
+                    },
+                    onPickContact = pickContact
+                )
+            },
+            saveEnabled = accountQuery.isNotBlank(),
+            onSave = { type, amountMinor, description, date, category, isLoan ->
+                viewModel.addTransaction(
+                    accountName = accountQuery,
+                    existingAccountId = selectedAccountId,
+                    phone = pickedPhone,
+                    type = type,
+                    amountMinor = amountMinor,
+                    description = description,
+                    date = date,
+                    category = category,
+                    isLoan = isLoan
+                ) { accountId ->
+                    showNewTransaction = false
+                    onOpenAccount(accountId)
+                }
+            }
+        )
     }
 
     if (showCreateDialog) {

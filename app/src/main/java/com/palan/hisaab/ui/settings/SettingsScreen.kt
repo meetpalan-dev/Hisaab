@@ -1,6 +1,7 @@
 package com.palan.hisaab.ui.settings
 
 import android.os.Build
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -54,6 +55,7 @@ fun SettingsScreen(
     settingsRepository: SettingsRepository,
     repository: com.palan.hisaab.data.HisaabRepository,
     onOpenAccount: (Long) -> Unit,
+    onOpenGuide: () -> Unit,
     onBack: () -> Unit
 ) {
     val factory = remember { viewModelFactory { initializer { SettingsViewModel(settingsRepository) } } }
@@ -273,6 +275,21 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            item { HorizontalDivider() }
+            item { SectionHeader("Help") }
+            item {
+                Column(
+                    modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenGuide).padding(horizontal = 20.dp, vertical = 16.dp)
+                ) {
+                    Text("How to use Hisaab", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "A short walkthrough of accounts, transactions, settling up, splits and shortcuts",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
