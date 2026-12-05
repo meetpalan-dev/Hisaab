@@ -42,6 +42,17 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.AlertDialog
+import com.palan.hisaab.util.BillDetails
+import com.palan.hisaab.ui.common.rememberBillPhotoPicker
+import com.palan.hisaab.ui.common.BillPhotoViewer
+import com.palan.hisaab.ui.common.BillThumbnail
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -104,7 +115,9 @@ fun AddEditTransactionDialog(
     existing: Transaction?,
     autoFillTodayDate: Boolean,
     onDismiss: () -> Unit,
-    onSave: (type: TransactionType, amountMinor: Long, description: String, date: Long?, category: String?, isLoan: Boolean) -> Unit,
+    onSave: (type: TransactionType, amountMinor: Long, description: String, date: Long?, category: String?, isLoan: Boolean, photoPath: String?) -> Unit,
+    /** When set (the AI bill reader is configured), a "Read with AI" button appears once a photo is attached; it fills the form for the user to check. */
+    photoReader: (suspend (photoName: String) -> Result<BillDetails>)? = null,
     onDelete: (() -> Unit)? = null,
     /** Star / un-star this transaction. Shown above "Mark as Settled" when editing, so a transaction can be starred whether or not Star is assigned to a swipe gesture. */
     /** Optional extra section shown at the top of the form (the Home screen's New Transaction uses it for choosing the account). */
@@ -131,6 +144,15 @@ fun AddEditTransactionDialog(
     var category by remember { mutableStateOf(existing?.category) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showCategorySheet by remember { mutableStateOf(false) }
+    var photo by remember { mutableStateOf(existing?.photoPath) }
+    var showPhotoViewer by remember { mutableStateOf(false) }
+    var aiBusy by remember { mutableStateOf(false) }
+    var aiMessage by remember { mutableStateOf<String?>(null) }
+    val photoScope = rememberCoroutineScope()
+    val photoActions = rememberBillPhotoPicker { stored ->
+        photo = stored
+        aiMessage = null
+    }
     var isRepayment by remember { mutableStateOf(false) }
     var isLoan by remember { mutableStateOf(existing?.isLoan ?: false) }
     val repaymentEligible = existing == null && onStartRepayment != null &&
@@ -202,6 +224,67 @@ fun AddEditTransactionDialog(
                     Text(categoryStyle?.name ?: "None", style = MaterialTheme.typography.bodyLarge)
                 }
 
+                // -- Bill photo: attach now, fill in the details later (or let the AI reader do it) --
+                SectionLabel("Bill photo")
+                val attached = photo
+                if (attached == null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = photoActions.takePhoto, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Filled.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text("  Take photo")
+                        }
+                        OutlinedButton(onClick = photoActions.pickFromGallery, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text("  Gallery")
+                        }
+                    }
+                    Text(
+                        "Save with just a photo and fill in the details later.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        BillThumbnail(attached, size = 84.dp, onClick = { showPhotoViewer = true })
+                        Column(modifier = Modifier.padding(start = 12.dp)) {
+                            Row {
+                                TextButton(onClick = photoActions.takePhoto) { Text("Retake") }
+                                TextButton(onClick = { photo = null; aiMessage = null }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                            }
+                            if (photoReader != null) {
+                                OutlinedButton(
+                                    enabled = !aiBusy,
+                                    onClick = {
+                                        aiBusy = true
+                                        aiMessage = null
+                                        photoScope.launch {
+                                            photoReader(attached)
+                                                .onSuccess { d ->
+                                                    d.type?.let { type = it }
+                                                    d.amountMinor?.let { amountText = Money.format(it, withSymbol = false) }
+                                                    d.description?.let { description = it }
+                                                    d.dateMillis?.let { date = it }
+                                                    d.category?.let { category = it }
+                                                    aiMessage = "Filled in — please check before saving"
+                                                }
+                                                .onFailure { aiMessage = "Couldn't read it: ${it.message ?: "unknown error"}" }
+                                            aiBusy = false
+                                        }
+                                    }
+                                ) {
+                                    if (aiBusy) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    else Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Text(if (aiBusy) "  Reading…" else "  Read with AI")
+                                }
+                            }
+                        }
+                    }
+                    aiMessage?.let {
+                        Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp))
+                    }
+                }
+
                 // -- Less common options, grouped quietly below --
                 if (loanToggleVisible || repaymentEligible) {
                     SectionLabel("Other details")
@@ -256,20 +339,29 @@ fun AddEditTransactionDialog(
             TextButton(
                 onClick = {
                     val minor = Money.rupeeStringToMinor(amountText)
-                    if (saveEnabled && minor > 0 && description.isNotBlank()) {
-                        if (isRepayment && repaymentEligible) {
+                    // A photo is enough on its own: the entry is saved with amount 0 as "details pending".
+                    val photoOnly = photo != null && (minor <= 0 || description.isBlank())
+                    if (saveEnabled && ((minor > 0 && description.isNotBlank()) || photoOnly)) {
+                        if (isRepayment && repaymentEligible && !photoOnly) {
                             onStartRepayment?.invoke(type, minor, description.trim(), date)
                         } else {
-                            onSave(type, minor, description.trim(), date, category, isLoan)
+                            onSave(type, minor.coerceAtLeast(0L), description.trim().ifBlank { "Bill photo" }, date, category, isLoan, photo)
                         }
                     }
                 }
-            ) { Text(if (isRepayment && repaymentEligible) "Settle" else "Save") }
+            ) {
+                val detailsMissing = photo != null && (Money.rupeeStringToMinor(amountText) <= 0 || description.isBlank())
+                Text(if (detailsMissing) "Save photo" else if (isRepayment && repaymentEligible) "Settle" else "Save")
+            }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
+
+    if (showPhotoViewer) {
+        photo?.let { BillPhotoViewer(it, onDismiss = { showPhotoViewer = false }) }
+    }
 
     if (showCategorySheet) {
         CategorySheet(

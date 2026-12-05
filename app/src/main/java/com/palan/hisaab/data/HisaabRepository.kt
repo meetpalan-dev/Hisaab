@@ -148,8 +148,41 @@ class HisaabRepository(private val db: AppDatabase) {
         }
     }
 
-    suspend fun addTransaction(transaction: Transaction) {
-        transactionDao.insert(transaction)
+    /** Inserts the transaction and returns its new id. */
+    suspend fun addTransaction(transaction: Transaction): Long = transactionDao.insert(transaction)
+
+    suspend fun getTransaction(id: Long): Transaction? = transactionDao.getById(id)
+
+    suspend fun getAllPhotoPaths(): List<String> = transactionDao.getAllPhotoPaths()
+
+    /**
+     * Fills in a photo-only (amount 0) transaction from what the AI bill reader found, and marks it
+     * "needs review". Does nothing if the transaction is gone or the user has already entered an
+     * amount themselves — the reader never overwrites the user's own input.
+     */
+    suspend fun applyAiBillDetails(
+        id: Long,
+        type: TransactionType?,
+        amountMinor: Long?,
+        description: String?,
+        date: Long?,
+        category: String?
+    ): Boolean {
+        val current = transactionDao.getById(id) ?: return false
+        if (current.amountMinor != 0L || current.photoPath == null) return false
+        if (amountMinor == null || amountMinor <= 0L) return false
+        transactionDao.update(
+            current.copy(
+                type = type ?: current.type,
+                amountMinor = amountMinor,
+                description = description?.takeIf { it.isNotBlank() } ?: current.description,
+                date = date ?: current.date,
+                category = category ?: current.category,
+                needsReview = true,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+        return true
     }
 
     suspend fun updateTransaction(transaction: Transaction) {

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Star
@@ -77,6 +78,9 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.palan.hisaab.data.HisaabRepository
 import com.palan.hisaab.data.RepaymentResult
 import com.palan.hisaab.data.MessageApp
+import com.palan.hisaab.util.BillPhotos
+import com.palan.hisaab.util.BillDetails
+import com.palan.hisaab.util.AiBillReader
 import com.palan.hisaab.ui.common.CategoryBadge
 import com.palan.hisaab.ui.common.MeAvatar
 import com.palan.hisaab.ui.theme.SplitPayBack
@@ -176,6 +180,9 @@ fun AccountScreen(
     var filter by remember { mutableStateOf(HistoryFilter.ACTIVE) }
     var accountView by remember { mutableStateOf(AccountView.TABS) }
     val isMeAccount = state.accountName.equals("Me", ignoreCase = true)
+    // Non-null only when the optional AI bill reader is set up in Settings; the dialog then offers "Read with AI".
+    val photoReader: (suspend (String) -> Result<BillDetails>)? =
+        if (AiBillReader.isConfigured(settings)) { name -> AiBillReader.read(context, settings, name) } else null
 
     // "Settle Hisaab": amount entered -> automatically applied against outstanding hisaab -> confirmation.
     var repaymentResult by remember { mutableStateOf<RepaymentResult?>(null) }
@@ -664,8 +671,12 @@ fun AccountScreen(
             existing = null,
             autoFillTodayDate = settings.autoFillTodayDate,
             onDismiss = { showAddDialog = false },
-            onSave = { type, amountMinor, description, date, category, isLoan ->
-                viewModel.addTransaction(type, amountMinor, description, date, category, isLoan)
+            photoReader = photoReader,
+            onSave = { type, amountMinor, description, date, category, isLoan, photoPath ->
+                viewModel.addTransaction(type, amountMinor, description, date, category, isLoan, photoPath) { newId ->
+                    // A photo saved without details is read in the background if the AI reader is set up.
+                    if (photoPath != null && amountMinor == 0L) AiBillReader.autoFill(context, repository, settings, newId)
+                }
                 showAddDialog = false
             },
             onStartRepayment = { type, amountMinor, description, date ->
@@ -682,11 +693,17 @@ fun AccountScreen(
             existing = txn,
             autoFillTodayDate = settings.autoFillTodayDate,
             onDismiss = { editingTransaction = null },
-            onSave = { type, amountMinor, description, date, category, isLoan ->
+            photoReader = photoReader,
+            onSave = { type, amountMinor, description, date, category, isLoan, photoPath ->
                 val latest = state.transactions.firstOrNull { it.id == txn.id } ?: txn
+                // Saving counts as reviewing, so any "check details" flag from the AI reader clears.
                 viewModel.updateTransaction(
-                    latest.copy(type = type, amountMinor = amountMinor, description = description, date = date, category = category, isLoan = isLoan)
+                    latest.copy(
+                        type = type, amountMinor = amountMinor, description = description, date = date,
+                        category = category, isLoan = isLoan, photoPath = photoPath, needsReview = false
+                    )
                 )
+                if (latest.photoPath != null && latest.photoPath != photoPath) BillPhotos.delete(context, latest.photoPath)
                 editingTransaction = null
             },
             onDelete = {
@@ -1066,6 +1083,14 @@ private fun TransactionRow(
                             tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
                         )
                     }
+                    if (transaction.photoPath != null) {
+                        Icon(
+                            Icons.Filled.PhotoCamera,
+                            contentDescription = "Has a bill photo",
+                            modifier = Modifier.padding(start = 4.dp).size(13.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     if (transaction.starred) {
                         Icon(
                             Icons.Filled.Star,
@@ -1082,7 +1107,7 @@ private fun TransactionRow(
                 }
                 val dateText = transaction.date?.let { Date(it).toDisplayString() } ?: "No date"
                 val category = if (showCategory) transaction.category else null
-                val meta = listOfNotNull(dateText, typeLabel, category, if (transaction.archived) "Archived" else null).joinToString(" • ")
+                val meta = listOfNotNull(dateText, typeLabel, category, if (transaction.archived) "Archived" else null, if (transaction.needsReview) "Check details" else null).joinToString(" • ")
                 Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (isPartiallyPaid) {
                     Text(
@@ -1092,7 +1117,10 @@ private fun TransactionRow(
                     )
                 }
             }
-            Text(
+            if (transaction.amountMinor == 0L && transaction.photoPath != null) {
+                // Photo saved first, details to come (by hand or the AI reader).
+                Text("Details pending", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            } else Text(
                 // A split I owe back to the payer reads as owed (-), in its own colour — I never received that money.
                 text = if (payBack) "- ${Money.format(transaction.amountMinor)}"
                     else Money.formatSigned(transaction.amountMinor, transaction.type, transaction.isLoan),

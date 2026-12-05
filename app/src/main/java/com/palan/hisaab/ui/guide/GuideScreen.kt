@@ -59,6 +59,7 @@ private val GUIDE_PAGES = listOf(
         listOf(
             "Open an account and tap + . Choose Received (money or value that came to you) or Spent (what went out), then add the amount and a description.",
             "Optional: a date and a category. Categories have their own colour and icon so you can spot them at a glance.",
+            "Got a bill in your hand? Attach a photo and save it with no details — the entry shows \"Details pending\" and you fill it in later. If you've connected Claude or ChatGPT in Settings, it can read the bill for you.",
             "Switch on Loan if it's a loan given or taken. Tap any entry to edit it, star it, pin it to the top, archive it or delete it."
         )
     ),
@@ -99,7 +100,7 @@ private val GUIDE_PAGES = listOf(
     GuidePage(
         Icons.Filled.Backup, "Your data stays on your phone",
         listOf(
-            "Everything is stored on this device only. There's no account and no cloud.",
+            "Everything is stored on this device only. There's no account and no cloud. Bill photos are stored here too, and are not included in backups yet.",
             "In Settings, use Backup to save a copy and Restore to bring it back — do this before changing phones.",
             "You can also import hisabs from text, Excel or JSON. If an account name already exists you can merge it or keep it separate.",
             "You can reopen this guide any time from Settings → How to use Hisaab."

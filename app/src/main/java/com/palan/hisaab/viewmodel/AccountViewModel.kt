@@ -103,9 +103,18 @@ class AccountViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AccountUiState())
 
-    fun addTransaction(type: TransactionType, amountMinor: Long, description: String, date: Long?, category: String?, isLoan: Boolean = false) {
+    fun addTransaction(
+        type: TransactionType,
+        amountMinor: Long,
+        description: String,
+        date: Long?,
+        category: String?,
+        isLoan: Boolean = false,
+        photoPath: String? = null,
+        onAdded: (Long) -> Unit = {}
+    ) {
         viewModelScope.launch {
-            repository.addTransaction(
+            val newId = repository.addTransaction(
                 Transaction(
                     accountId = accountId,
                     type = type,
@@ -113,9 +122,11 @@ class AccountViewModel(
                     description = description,
                     date = date,
                     category = category,
-                    isLoan = isLoan
+                    isLoan = isLoan,
+                    photoPath = photoPath
                 )
             )
+            onAdded(newId)
         }
     }
 

@@ -123,6 +123,10 @@ interface TransactionDao {
     )
     fun search(query: String): Flow<List<Transaction>>
 
+    /** Every attached photo file name, so unreferenced files in the bills folder can be cleaned up. */
+    @Query("SELECT photoPath FROM transactions WHERE photoPath IS NOT NULL")
+    suspend fun getAllPhotoPaths(): List<String>
+
     // Single-column flag updates, so a toggle can never overwrite other fields with a stale copy of the row.
     @Query("UPDATE transactions SET starred = :value WHERE id = :id")
     suspend fun setStarred(id: Long, value: Boolean)

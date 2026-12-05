@@ -139,14 +139,15 @@ class HomeViewModel(private val repository: HisaabRepository) : ViewModel() {
         date: Long?,
         category: String?,
         isLoan: Boolean,
-        onDone: (Long) -> Unit
+        photoPath: String? = null,
+        onDone: (accountId: Long, transactionId: Long) -> Unit
     ) {
         viewModelScope.launch {
             val name = accountName.trim()
             val accountId = existingAccountId
                 ?: repository.getAllAccountsOnce().firstOrNull { it.name.equals(name, ignoreCase = true) }?.id
                 ?: repository.createAccount(name, 0L, phone)
-            repository.addTransaction(
+            val newId = repository.addTransaction(
                 Transaction(
                     accountId = accountId,
                     type = type,
@@ -154,10 +155,11 @@ class HomeViewModel(private val repository: HisaabRepository) : ViewModel() {
                     description = description,
                     date = date,
                     category = category,
-                    isLoan = isLoan
+                    isLoan = isLoan,
+                    photoPath = photoPath
                 )
             )
-            onDone(accountId)
+            onDone(accountId, newId)
         }
     }
 

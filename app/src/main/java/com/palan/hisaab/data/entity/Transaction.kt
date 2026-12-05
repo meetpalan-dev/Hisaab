@@ -54,6 +54,10 @@ data class Transaction(
     val pinned: Boolean = false,
     /** Archived transactions are hidden from the Active/All/Cleared lists (they live in the account's Archived view). Archiving is display-only: the transaction still counts in balances, exports and backups exactly as before. */
     val archived: Boolean = false,
+    /** File name (inside the app's private bills folder) of an attached bill/receipt photo. A photo with amount 0 means "details pending — fill in later". Not part of JSON backups yet. */
+    val photoPath: String? = null,
+    /** True when the AI bill reader filled this in automatically and the user hasn't looked at it yet. Cleared when they open and save it. */
+    val needsReview: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )

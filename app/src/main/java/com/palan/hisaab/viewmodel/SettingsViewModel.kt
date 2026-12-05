@@ -67,6 +67,11 @@ class SettingsViewModel(private val repository: SettingsRepository) : ViewModel(
         viewModelScope.launch { repository.setHideZeroBalanceAccounts(enabled) }
     }
 
+    fun setAiProvider(provider: com.palan.hisaab.data.AiProvider) { viewModelScope.launch { repository.setAiProvider(provider) } }
+    fun setAiApiKey(key: String) { viewModelScope.launch { repository.setAiApiKey(key) } }
+    fun setAiModel(model: String) { viewModelScope.launch { repository.setAiModel(model) } }
+    fun setAiAutoFill(enabled: Boolean) { viewModelScope.launch { repository.setAiAutoFill(enabled) } }
+
     fun setMessageApp(app: MessageApp) {
         viewModelScope.launch { repository.setMessageApp(app) }
     }

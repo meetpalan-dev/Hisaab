@@ -251,6 +251,59 @@ fun SettingsScreen(
             }
 
             item { HorizontalDivider() }
+            item { SectionHeader("AI bill reader (optional)") }
+            item {
+                Text(
+                    "Attach a photo of a bill to a transaction and let Claude or ChatGPT read the amount, shop, date and category. " +
+                        "It uses your own API key, which stays on this phone. When you use it, that bill photo is sent to the provider you pick " +
+                        "and your account with them is charged. Results are suggestions — always check them.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)
+                )
+            }
+            item {
+                OptionRow(
+                    title = "Provider",
+                    subtitle = "Off keeps everything on your phone and nothing is ever sent.",
+                    value = settings.aiProvider.label,
+                    options = com.palan.hisaab.data.AiProvider.entries.map { it.label },
+                    onSelect = { index -> viewModel.setAiProvider(com.palan.hisaab.data.AiProvider.entries[index]) }
+                )
+            }
+            if (settings.aiProvider != com.palan.hisaab.data.AiProvider.OFF) {
+                item {
+                    var keyText by remember(settings.aiApiKey) { mutableStateOf(settings.aiApiKey) }
+                    androidx.compose.material3.OutlinedTextField(
+                        value = keyText,
+                        onValueChange = { keyText = it; viewModel.setAiApiKey(it) },
+                        label = { Text("API key") },
+                        singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)
+                    )
+                }
+                item {
+                    var modelText by remember(settings.aiModel) { mutableStateOf(settings.aiModel) }
+                    androidx.compose.material3.OutlinedTextField(
+                        value = modelText,
+                        onValueChange = { modelText = it; viewModel.setAiModel(it) },
+                        label = { Text("Model (blank = ${settings.aiProvider.defaultModel})") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)
+                    )
+                }
+                item {
+                    SettingRow(
+                        title = "Read photo-only entries automatically",
+                        subtitle = "When you save a bill photo without details, fill them in in the background and mark the entry \"Check details\"",
+                        checked = settings.aiAutoFill,
+                        onCheckedChange = viewModel::setAiAutoFill
+                    )
+                }
+            }
+
+            item { HorizontalDivider() }
             item { SectionHeader("Messaging") }
             item {
                 OptionRow(

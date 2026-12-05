@@ -137,6 +137,14 @@ fun HomeScreen(
 
     BackHandler(enabled = historyMode) { viewModel.toggleHistoryMode() }
 
+    // Tidy the private bills folder once per visit: photos whose transaction (or account) was deleted, or that were replaced.
+    val sweepContext = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.palan.hisaab.util.BillPhotos.sweepOrphans(sweepContext, repository.getAllPhotoPaths().toSet())
+        }
+    }
+
     val transfer = rememberDataTransfer(repository, onOpenAccount)
 
     // History mode is tinted from the live colour scheme (primary over background/surface) rather
@@ -381,6 +389,7 @@ fun HomeScreen(
     }
 
     if (showNewTransaction) {
+        val homeContext = androidx.compose.ui.platform.LocalContext.current
         val accounts by viewModel.allAccounts.collectAsState()
         var accountQuery by remember { mutableStateOf("") }
         var selectedAccountId by remember { mutableStateOf<Long?>(null) }
@@ -419,7 +428,10 @@ fun HomeScreen(
                 )
             },
             saveEnabled = accountQuery.isNotBlank(),
-            onSave = { type, amountMinor, description, date, category, isLoan ->
+            photoReader = if (com.palan.hisaab.util.AiBillReader.isConfigured(settings)) {
+                { name -> com.palan.hisaab.util.AiBillReader.read(homeContext, settings, name) }
+            } else null,
+            onSave = { type, amountMinor, description, date, category, isLoan, photoPath ->
                 viewModel.addTransaction(
                     accountName = accountQuery,
                     existingAccountId = selectedAccountId,
@@ -429,8 +441,12 @@ fun HomeScreen(
                     description = description,
                     date = date,
                     category = category,
-                    isLoan = isLoan
-                ) { accountId ->
+                    isLoan = isLoan,
+                    photoPath = photoPath
+                ) { accountId, transactionId ->
+                    if (photoPath != null && amountMinor == 0L) {
+                        com.palan.hisaab.util.AiBillReader.autoFill(homeContext, repository, settings, transactionId)
+                    }
                     showNewTransaction = false
                     onOpenAccount(accountId)
                 }
