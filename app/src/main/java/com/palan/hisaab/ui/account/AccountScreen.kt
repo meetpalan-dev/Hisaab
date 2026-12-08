@@ -552,7 +552,7 @@ fun AccountScreen(
                         text = if (accountView == AccountView.STARRED) "No starred transactions yet.\nStar one from its Edit screen or with a swipe."
                         else if (accountView == AccountView.ARCHIVED) "No archived transactions."
                         else if (state.transactions.isEmpty())
-                            if (isMeAccount) "Nothing logged yet.\nTap + to record what you spent or received." else "No transactions yet.\nTap + to add Received, Spent, or a Loan."
+                            if (isMeAccount) "Nothing logged yet.\nTap + to record what you spent or received." else "No transactions yet.\nTap + to add Received or Spent."
                         else when (filter) {
                             HistoryFilter.CLEARED -> "Nothing cleared yet."
                             else -> "Nothing here."
@@ -672,18 +672,12 @@ fun AccountScreen(
             autoFillTodayDate = settings.autoFillTodayDate,
             onDismiss = { showAddDialog = false },
             photoReader = photoReader,
-            onSave = { type, amountMinor, description, date, category, isLoan, photoPath ->
-                viewModel.addTransaction(type, amountMinor, description, date, category, isLoan, photoPath) { newId ->
+            onSave = { type, amountMinor, description, date, category, isLoan, photoPath, starred, pinned ->
+                viewModel.addTransaction(type, amountMinor, description, date, category, isLoan, photoPath, starred, pinned) { newId ->
                     // A photo saved without details is read in the background if the AI reader is set up.
                     if (photoPath != null && amountMinor == 0L) AiBillReader.autoFill(context, repository, settings, newId)
                 }
                 showAddDialog = false
-            },
-            onStartRepayment = { type, amountMinor, description, date ->
-                showAddDialog = false
-                viewModel.settleHisaab(type, amountMinor, description, date) { result ->
-                    repaymentResult = result
-                }
             }
         )
     }
@@ -694,7 +688,7 @@ fun AccountScreen(
             autoFillTodayDate = settings.autoFillTodayDate,
             onDismiss = { editingTransaction = null },
             photoReader = photoReader,
-            onSave = { type, amountMinor, description, date, category, isLoan, photoPath ->
+            onSave = { type, amountMinor, description, date, category, isLoan, photoPath, _, _ ->
                 val latest = state.transactions.firstOrNull { it.id == txn.id } ?: txn
                 // Saving counts as reviewing, so any "check details" flag from the AI reader clears.
                 viewModel.updateTransaction(

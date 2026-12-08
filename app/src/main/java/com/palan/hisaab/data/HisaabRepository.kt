@@ -153,6 +153,36 @@ class HisaabRepository(private val db: AppDatabase) {
 
     suspend fun getTransaction(id: Long): Transaction? = transactionDao.getById(id)
 
+    /** How many of these imported-transaction ids are already in the app. */
+    suspend fun countExistingExternalIds(ids: Collection<String>): Int =
+        ids.distinct().chunked(400).sumOf { transactionDao.findExternalIds(it).size }
+
+    /**
+     * Imports Google Pay statement entries into the "UPI" account (created on first use). Each
+     * payment carries its UPI transaction id, so entries already in the app are skipped — importing
+     * the same statement twice, or overlapping statements, never duplicates anything. All-or-nothing.
+     */
+    suspend fun importUpiStatement(entries: List<com.palan.hisaab.util.UpiEntry>): UpiImportResult = db.withTransaction {
+        if (entries.isEmpty()) return@withTransaction UpiImportResult(accountId = null, added = 0, duplicates = 0)
+        val existing = entries.map { it.externalId }.distinct().chunked(400).flatMap { transactionDao.findExternalIds(it) }.toSet()
+        val fresh = entries.filter { it.externalId !in existing }
+        if (fresh.isEmpty()) return@withTransaction UpiImportResult(accountDao.findByExactName(UPI_ACCOUNT_NAME)?.id, 0, entries.size)
+        val accountId = accountDao.findByExactName(UPI_ACCOUNT_NAME)?.id ?: accountDao.insert(Account(name = UPI_ACCOUNT_NAME))
+        for (e in fresh) {
+            transactionDao.insert(
+                Transaction(
+                    accountId = accountId,
+                    type = if (e.received) TransactionType.RECEIVED else TransactionType.SPENT,
+                    amountMinor = e.amountMinor,
+                    description = e.counterparty,
+                    date = e.dateMillis,
+                    externalId = e.externalId
+                )
+            )
+        }
+        UpiImportResult(accountId, fresh.size, entries.size - fresh.size)
+    }
+
     suspend fun getAllPhotoPaths(): List<String> = transactionDao.getAllPhotoPaths()
 
     /**
@@ -830,6 +860,7 @@ class HisaabRepository(private val db: AppDatabase) {
                     tObj.put("starred", t.starred)
                     tObj.put("pinned", t.pinned)
                     tObj.put("archived", t.archived)
+                    tObj.put("externalId", t.externalId ?: org.json.JSONObject.NULL)
                     txnArr.put(tObj)
                 }
             accObj.put("transactions", txnArr)
@@ -956,7 +987,8 @@ class HisaabRepository(private val db: AppDatabase) {
                             isLoan = isLoan,
                             starred = tObj.optBoolean("starred", false),
                             pinned = tObj.optBoolean("pinned", false),
-                            archived = tObj.optBoolean("archived", false)
+                            archived = tObj.optBoolean("archived", false),
+                            externalId = if (tObj.isNull("externalId")) null else tObj.optString("externalId").takeIf { it.isNotBlank() }
                         )
                     )
                     added++
@@ -1154,3 +1186,9 @@ private fun org.json.JSONObject.optNullableString(name: String): String? =
 
 /** See [HisaabRepository.observeSplitAccountInfo]. */
 data class SplitAccountInfo(val effectiveCosts: Map<Long, Long>, val payBackIds: Set<Long>)
+
+/** Name of the account Google Pay statements are imported into. */
+const val UPI_ACCOUNT_NAME = "UPI"
+
+/** Outcome of [HisaabRepository.importUpiStatement]; [accountId] is null when there was nothing to import. */
+data class UpiImportResult(val accountId: Long?, val added: Int, val duplicates: Int)

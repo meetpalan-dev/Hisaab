@@ -111,6 +111,8 @@ class AccountViewModel(
         category: String?,
         isLoan: Boolean = false,
         photoPath: String? = null,
+        starred: Boolean = false,
+        pinned: Boolean = false,
         onAdded: (Long) -> Unit = {}
     ) {
         viewModelScope.launch {
@@ -123,7 +125,9 @@ class AccountViewModel(
                     date = date,
                     category = category,
                     isLoan = isLoan,
-                    photoPath = photoPath
+                    photoPath = photoPath,
+                    starred = starred,
+                    pinned = pinned
                 )
             )
             onAdded(newId)

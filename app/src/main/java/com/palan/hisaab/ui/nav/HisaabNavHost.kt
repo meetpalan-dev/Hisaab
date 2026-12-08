@@ -36,7 +36,12 @@ object Routes {
 }
 
 @Composable
-fun HisaabNavHost(repository: HisaabRepository, settingsRepository: SettingsRepository) {
+fun HisaabNavHost(
+    repository: HisaabRepository,
+    settingsRepository: SettingsRepository,
+    sharedStatement: android.net.Uri? = null,
+    onStatementHandled: () -> Unit = {}
+) {
     val navController = rememberNavController()
     val scope = rememberCoroutineScope()
     // First launch: show the how-to guide once. Defaults to "seen" until settings load, so existing screens never flash.
@@ -110,5 +115,18 @@ fun HisaabNavHost(repository: HisaabRepository, settingsRepository: SettingsRepo
                 onBack = { navController.popBackStack() }
             )
         }
+    }
+
+    // A Google Pay statement PDF shared into the app: preview it and import into the "UPI" account.
+    sharedStatement?.let { uri ->
+        com.palan.hisaab.ui.importstatement.GpayImportHost(
+            uri = uri,
+            repository = repository,
+            onClose = onStatementHandled,
+            onOpenAccount = { id ->
+                onStatementHandled()
+                navController.navigate(Routes.account(id))
+            }
+        )
     }
 }

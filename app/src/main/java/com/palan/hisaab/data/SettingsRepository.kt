@@ -14,6 +14,24 @@ enum class ThemeMode { LIGHT, DARK, SYSTEM }
 
 enum class AccentColor { GOLD, BLUE, GREEN, ROSE }
 
+/** What swiping a row in Home's History lists can do. Not every action fits both lists — see [SINGULAR_SWIPE_OPTIONS] and [SPLIT_SWIPE_OPTIONS]. */
+enum class HistorySwipeAction(val label: String) {
+    NONE("None"),
+    EDIT("Edit"),
+    DELETE("Delete"),
+    STAR("Star"),
+    SHARE("Share")
+}
+
+val SINGULAR_SWIPE_OPTIONS = listOf(HistorySwipeAction.NONE, HistorySwipeAction.EDIT, HistorySwipeAction.DELETE, HistorySwipeAction.STAR)
+val SPLIT_SWIPE_OPTIONS = listOf(HistorySwipeAction.NONE, HistorySwipeAction.EDIT, HistorySwipeAction.DELETE, HistorySwipeAction.SHARE)
+
+/** Left-to-right drags toward the right edge; right-to-left toward the left. */
+data class HistorySwipeConfig(val leftToRight: HistorySwipeAction, val rightToLeft: HistorySwipeAction)
+
+/** Default for both History lists: swipe right to edit, swipe left to delete. */
+val DEFAULT_HISTORY_SWIPE = HistorySwipeConfig(HistorySwipeAction.EDIT, HistorySwipeAction.DELETE)
+
 /** Which service reads bill photos, if any. The key is the user's own and is only ever sent to that service. */
 enum class AiProvider(val label: String, val defaultModel: String) {
     OFF("Off", ""),
@@ -69,6 +87,10 @@ data class HisaabSettings(
     val pinMeToTop: Boolean = true,
     /** Whether the first-run guide has been shown. Defaults to true so nothing flashes before settings finish loading; a fresh install reads false. */
     val guideSeen: Boolean = true,
+    /** Swipe actions in Home's History > Singular Transaction list. */
+    val historySwipeSingular: HistorySwipeConfig = DEFAULT_HISTORY_SWIPE,
+    /** Swipe actions in Home's History > Split Transaction list. */
+    val historySwipeSplit: HistorySwipeConfig = DEFAULT_HISTORY_SWIPE,
     val aiProvider: AiProvider = AiProvider.OFF,
     val aiApiKey: String = "",
     /** Blank means the provider's default model. */
@@ -97,6 +119,8 @@ class SettingsRepository(private val context: Context) {
         val PIN_ME_TO_TOP = booleanPreferencesKey("pin_me_to_top")
         val GUIDE_SEEN = booleanPreferencesKey("guide_seen")
         val AI_PROVIDER = stringPreferencesKey("ai_provider")
+        fun historySwipeKey(splits: Boolean, leftToRight: Boolean) =
+            stringPreferencesKey("hswipe_${if (splits) "split" else "singular"}_${if (leftToRight) "ltr" else "rtl"}")
         val AI_API_KEY = stringPreferencesKey("ai_api_key")
         val AI_MODEL = stringPreferencesKey("ai_model")
         val AI_AUTO_FILL = booleanPreferencesKey("ai_auto_fill")
@@ -104,6 +128,12 @@ class SettingsRepository(private val context: Context) {
             stringPreferencesKey("swipe_${tab.name.lowercase()}_${if (leftToRight) "ltr" else "rtl"}")
         val MESSAGE_APP = stringPreferencesKey("message_app")
         val AUTO_FILL_DATE = booleanPreferencesKey("auto_fill_today_date")
+    }
+
+    private fun readHistorySwipe(prefs: androidx.datastore.preferences.core.Preferences, splits: Boolean): HistorySwipeConfig {
+        fun read(ltr: Boolean, fallback: HistorySwipeAction) =
+            prefs[Keys.historySwipeKey(splits, ltr)]?.let { runCatching { HistorySwipeAction.valueOf(it) }.getOrNull() } ?: fallback
+        return HistorySwipeConfig(read(true, DEFAULT_HISTORY_SWIPE.leftToRight), read(false, DEFAULT_HISTORY_SWIPE.rightToLeft))
     }
 
     val settings: Flow<HisaabSettings> = context.settingsDataStore.data.map { prefs ->
@@ -126,6 +156,8 @@ class SettingsRepository(private val context: Context) {
             hideZeroBalanceAccounts = prefs[Keys.HIDE_ZERO_BALANCE] ?: false,
             pinMeToTop = prefs[Keys.PIN_ME_TO_TOP] ?: true,
             guideSeen = prefs[Keys.GUIDE_SEEN] ?: false,
+            historySwipeSingular = readHistorySwipe(prefs, splits = false),
+            historySwipeSplit = readHistorySwipe(prefs, splits = true),
             aiProvider = prefs[Keys.AI_PROVIDER]?.let { runCatching { AiProvider.valueOf(it) }.getOrNull() } ?: AiProvider.OFF,
             aiApiKey = prefs[Keys.AI_API_KEY] ?: "",
             aiModel = prefs[Keys.AI_MODEL] ?: "",
@@ -165,6 +197,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setSwipeAction(tab: SwipeTab, leftToRight: Boolean, action: SwipeAction) {
         context.settingsDataStore.edit { it[Keys.swipeKey(tab, leftToRight)] = action.name }
+    }
+
+    suspend fun setHistorySwipe(splits: Boolean, leftToRight: Boolean, action: HistorySwipeAction) {
+        context.settingsDataStore.edit { it[Keys.historySwipeKey(splits, leftToRight)] = action.name }
     }
 
     suspend fun setAiProvider(provider: AiProvider) { context.settingsDataStore.edit { it[Keys.AI_PROVIDER] = provider.name } }

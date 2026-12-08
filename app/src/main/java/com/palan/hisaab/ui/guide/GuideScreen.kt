@@ -60,14 +60,13 @@ private val GUIDE_PAGES = listOf(
             "Open an account and tap + . Choose Received (money or value that came to you) or Spent (what went out), then add the amount and a description.",
             "Optional: a date and a category. Categories have their own colour and icon so you can spot them at a glance.",
             "Got a bill in your hand? Attach a photo and save it with no details — the entry shows \"Details pending\" and you fill it in later. If you've connected Claude or ChatGPT in Settings, it can read the bill for you.",
-            "Switch on Loan if it's a loan given or taken. Tap any entry to edit it, star it, pin it to the top, archive it or delete it."
+            "Tap any entry to edit it. In the same window you can star it, pin it to the top, archive it or delete it. You can star and pin a new entry before saving, too."
         )
     ),
     GuidePage(
         Icons.Filled.DoneAll, "Settling up",
         listOf(
             "Active shows what's still outstanding; Cleared shows what's settled. The small history button beside them shows everything.",
-            "Settle Hisaab: enter what was actually paid or received. It clears the oldest items first and handles part-payments, in either direction.",
             "Mark as Settled (in an entry's edit window) clears a single item. Restore brings it back to Active."
         )
     ),
@@ -92,7 +91,7 @@ private val GUIDE_PAGES = listOf(
         Icons.Filled.TouchApp, "Shortcuts worth knowing",
         listOf(
             "Long-press an account on Home, or a transaction inside an account, to select several: pin, delete, or share just those. Tap a date heading to select that whole day or month.",
-            "The star at the top of an account shows your starred entries. The history button on Home lists every transaction or split across all accounts, newest first.",
+            "The star at the top of an account shows your starred entries. The history button on Home lists every transaction or split across all accounts, newest first. There, swipe a row right to edit it and left to delete it — you can change both in Settings → History Swipes.",
             "The message button sends an account's summary by SMS or WhatsApp, already filled in. Share also gives you text, PDF, image, Excel or JSON.",
             "Swipe actions are yours to change in Settings → Swipe Gestures, separately for Active, All and Cleared."
         )
@@ -103,6 +102,7 @@ private val GUIDE_PAGES = listOf(
             "Everything is stored on this device only. There's no account and no cloud. Bill photos are stored here too, and are not included in backups yet.",
             "In Settings, use Backup to save a copy and Restore to bring it back — do this before changing phones.",
             "You can also import hisabs from text, Excel or JSON. If an account name already exists you can merge it or keep it separate.",
+            "Google Pay history: in Google Pay, choose a statement period and share the PDF to Hisaab. Every payment goes into a \"UPI\" account (paid = Spent, received = Received). Share it again any time — payments already imported are skipped, never duplicated.",
             "You can reopen this guide any time from Settings → How to use Hisaab."
         )
     )

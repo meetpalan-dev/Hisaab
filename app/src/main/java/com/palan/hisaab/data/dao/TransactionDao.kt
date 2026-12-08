@@ -123,6 +123,10 @@ interface TransactionDao {
     )
     fun search(query: String): Flow<List<Transaction>>
 
+    /** Which of [ids] already exist as imported transactions (callers pass modest chunks to stay under SQLite's variable limit). */
+    @Query("SELECT externalId FROM transactions WHERE externalId IN (:ids)")
+    suspend fun findExternalIds(ids: List<String>): List<String>
+
     /** Every attached photo file name, so unreferenced files in the bills folder can be cleaned up. */
     @Query("SELECT photoPath FROM transactions WHERE photoPath IS NOT NULL")
     suspend fun getAllPhotoPaths(): List<String>

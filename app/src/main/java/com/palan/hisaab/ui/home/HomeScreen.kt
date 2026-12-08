@@ -79,6 +79,10 @@ import com.palan.hisaab.data.dao.TransactionWithAccount
 import com.palan.hisaab.data.entity.TransactionType
 import com.palan.hisaab.ui.split.SplitHistoryCard
 import com.palan.hisaab.ui.common.MeAvatar
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Edit
+import com.palan.hisaab.ui.common.SwipeReveal
+import com.palan.hisaab.ui.common.SwipeRevealRow
 import com.palan.hisaab.ui.common.TransactionLeadingIcon
 import com.palan.hisaab.ui.theme.GreenReceived
 import com.palan.hisaab.ui.theme.RedSpent
@@ -125,6 +129,12 @@ fun HomeScreen(
     val query by viewModel.query.collectAsState()
     var showCreateDialog by remember { mutableStateOf(false) }
     var showNewTransaction by remember { mutableStateOf(false) }
+    // History-list row actions (swipe): the row being edited / awaiting delete confirmation.
+    var editingHistoryTxn by remember { mutableStateOf<com.palan.hisaab.data.entity.Transaction?>(null) }
+    var deletingHistoryTxn by remember { mutableStateOf<com.palan.hisaab.data.entity.Transaction?>(null) }
+    var editingSplit by remember { mutableStateOf<com.palan.hisaab.data.SplitStatusSummary?>(null) }
+    var deletingSplit by remember { mutableStateOf<com.palan.hisaab.data.SplitStatusSummary?>(null) }
+    val historyContext = androidx.compose.ui.platform.LocalContext.current
     var showMenu by remember { mutableStateOf(false) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(setOf<Long>()) }
@@ -338,10 +348,30 @@ fun HomeScreen(
             }
 
             if (historyMode) {
+                val swipesOn = settings.swipeToSettleEnabled
                 if (historyShowsSplits) {
-                    SplitHistoryList(viewModel, query.isNotBlank(), onOpenSplitDetails)
+                    SplitHistoryList(
+                        viewModel = viewModel,
+                        searching = query.isNotBlank(),
+                        swipe = settings.historySwipeSplit,
+                        swipesOn = swipesOn,
+                        onOpenSplitDetails = onOpenSplitDetails,
+                        onEdit = { editingSplit = it },
+                        onDelete = { deletingSplit = it },
+                        onShare = { shareSplitSummary(historyContext, it) }
+                    )
                 } else {
-                    SingularHistoryList(viewModel, query.isNotBlank(), settings.showCategories, onOpenAccount)
+                    SingularHistoryList(
+                        viewModel = viewModel,
+                        searching = query.isNotBlank(),
+                        showCategory = settings.showCategories,
+                        swipe = settings.historySwipeSingular,
+                        swipesOn = swipesOn,
+                        onOpenAccount = onOpenAccount,
+                        onEdit = { editingHistoryTxn = it },
+                        onDelete = { deletingHistoryTxn = it },
+                        onStar = { viewModel.setStarred(it, !it.starred) }
+                    )
                 }
             } else if (summaries.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -388,6 +418,95 @@ fun HomeScreen(
         }
     }
 
+    editingHistoryTxn?.let { txn ->
+        com.palan.hisaab.ui.addtransaction.AddEditTransactionDialog(
+            existing = txn,
+            autoFillTodayDate = settings.autoFillTodayDate,
+            onDismiss = { editingHistoryTxn = null },
+            photoReader = if (com.palan.hisaab.util.AiBillReader.isConfigured(settings)) {
+                { name -> com.palan.hisaab.util.AiBillReader.read(historyContext, settings, name) }
+            } else null,
+            onSave = { type, amountMinor, description, date, category, isLoan, photoPath, _, _ ->
+                // Saving counts as reviewing, so any "check details" flag from the AI reader clears.
+                viewModel.updateTransaction(
+                    txn.copy(
+                        type = type, amountMinor = amountMinor, description = description, date = date,
+                        category = category, isLoan = isLoan, photoPath = photoPath, needsReview = false
+                    )
+                )
+                if (txn.photoPath != null && txn.photoPath != photoPath) com.palan.hisaab.util.BillPhotos.delete(historyContext, txn.photoPath)
+                editingHistoryTxn = null
+            },
+            onDelete = {
+                deletingHistoryTxn = txn
+                editingHistoryTxn = null
+            },
+            onToggleStar = { viewModel.setStarred(txn, !txn.starred); editingHistoryTxn = null },
+            onTogglePin = { viewModel.setPinned(txn, !txn.pinned); editingHistoryTxn = null },
+            onToggleArchive = { viewModel.setArchived(txn, !txn.archived); editingHistoryTxn = null }
+        )
+    }
+
+    deletingHistoryTxn?.let { txn ->
+        AlertDialog(
+            onDismissRequest = { deletingHistoryTxn = null },
+            title = { Text("Delete this transaction?") },
+            text = { Text("\"${txn.description}\" (${Money.format(txn.amountMinor)}) will be removed and balances recalculated. This can't be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteTransaction(txn)
+                    deletingHistoryTxn = null
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deletingHistoryTxn = null }) { Text("Cancel") } }
+        )
+    }
+
+    editingSplit?.let { split ->
+        var text by remember(split.record.id) { mutableStateOf(split.record.description) }
+        AlertDialog(
+            onDismissRequest = { editingSplit = null },
+            title = { Text("Edit split") },
+            text = {
+                Column {
+                    OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("Description") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    TextButton(onClick = {
+                        val id = split.record.id
+                        editingSplit = null
+                        onOpenSplitDetails(id)
+                    }) { Text("Open full details") }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (text.isNotBlank()) viewModel.renameSplit(split.record.id, text.trim())
+                    editingSplit = null
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editingSplit = null }) { Text("Cancel") } }
+        )
+    }
+
+    deletingSplit?.let { split ->
+        AlertDialog(
+            onDismissRequest = { deletingSplit = null },
+            title = { Text("Delete this split?") },
+            text = {
+                Text(
+                    "\"${split.record.description}\" and every entry it created — the payer's total and each person's share, " +
+                        "plus any repayments recorded only for those shares — will be removed. Balances will be recalculated. This can't be undone."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteSplit(split.record.id)
+                    deletingSplit = null
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deletingSplit = null }) { Text("Cancel") } }
+        )
+    }
+
     if (showNewTransaction) {
         val homeContext = androidx.compose.ui.platform.LocalContext.current
         val accounts by viewModel.allAccounts.collectAsState()
@@ -431,7 +550,7 @@ fun HomeScreen(
             photoReader = if (com.palan.hisaab.util.AiBillReader.isConfigured(settings)) {
                 { name -> com.palan.hisaab.util.AiBillReader.read(homeContext, settings, name) }
             } else null,
-            onSave = { type, amountMinor, description, date, category, isLoan, photoPath ->
+            onSave = { type, amountMinor, description, date, category, isLoan, photoPath, starred, pinned ->
                 viewModel.addTransaction(
                     accountName = accountQuery,
                     existingAccountId = selectedAccountId,
@@ -442,7 +561,9 @@ fun HomeScreen(
                     date = date,
                     category = category,
                     isLoan = isLoan,
-                    photoPath = photoPath
+                    photoPath = photoPath,
+                    starred = starred,
+                    pinned = pinned
                 ) { accountId, transactionId ->
                     if (photoPath != null && amountMinor == 0L) {
                         com.palan.hisaab.util.AiBillReader.autoFill(homeContext, repository, settings, transactionId)
@@ -608,7 +729,16 @@ private fun HistoryTabButton(
 
 /** History mode, "Split Transaction" tab: every split, newest first. Tap a card to open (and edit) it; the card's share icon sends its summary. */
 @Composable
-private fun SplitHistoryList(viewModel: HomeViewModel, searching: Boolean, onOpenSplitDetails: (Long) -> Unit) {
+private fun SplitHistoryList(
+    viewModel: HomeViewModel,
+    searching: Boolean,
+    swipe: com.palan.hisaab.data.HistorySwipeConfig,
+    swipesOn: Boolean,
+    onOpenSplitDetails: (Long) -> Unit,
+    onEdit: (com.palan.hisaab.data.SplitStatusSummary) -> Unit,
+    onDelete: (com.palan.hisaab.data.SplitStatusSummary) -> Unit,
+    onShare: (com.palan.hisaab.data.SplitStatusSummary) -> Unit
+) {
     val splits by viewModel.splitHistory.collectAsState()
     if (splits.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -625,15 +755,60 @@ private fun SplitHistoryList(viewModel: HomeViewModel, searching: Boolean, onOpe
         verticalArrangement = Arrangement.spacedBy(Spacing.tight)
     ) {
         items(splits, key = { it.record.id }) { split ->
-            SplitHistoryCard(split, onClick = { onOpenSplitDetails(split.record.id) })
+            SwipeRevealRow(
+                leftToRight = if (swipesOn) historyReveal(swipe.leftToRight, forSplits = true, starred = false) else null,
+                rightToLeft = if (swipesOn) historyReveal(swipe.rightToLeft, forSplits = true, starred = false) else null,
+                onTrigger = { ltr ->
+                    when (if (ltr) swipe.leftToRight else swipe.rightToLeft) {
+                        com.palan.hisaab.data.HistorySwipeAction.EDIT -> onEdit(split)
+                        com.palan.hisaab.data.HistorySwipeAction.DELETE -> onDelete(split)
+                        com.palan.hisaab.data.HistorySwipeAction.SHARE -> onShare(split)
+                        else -> Unit
+                    }
+                }
+            ) {
+                SplitHistoryCard(split, onClick = { onOpenSplitDetails(split.record.id) })
+            }
         }
         item { androidx.compose.foundation.layout.Spacer(Modifier.padding(40.dp)) }
     }
 }
 
+/** The strip shown under a History row while it's dragged; null means that direction does nothing (unset, or not valid for this list). */
+@Composable
+private fun historyReveal(action: com.palan.hisaab.data.HistorySwipeAction, forSplits: Boolean, starred: Boolean): SwipeReveal? {
+    val allowed = if (forSplits) com.palan.hisaab.data.SPLIT_SWIPE_OPTIONS else com.palan.hisaab.data.SINGULAR_SWIPE_OPTIONS
+    if (action !in allowed) return null
+    return when (action) {
+        com.palan.hisaab.data.HistorySwipeAction.EDIT -> SwipeReveal("Edit", Icons.Filled.Edit, MaterialTheme.colorScheme.primary)
+        com.palan.hisaab.data.HistorySwipeAction.DELETE -> SwipeReveal("Delete", Icons.Filled.Delete, MaterialTheme.colorScheme.error)
+        com.palan.hisaab.data.HistorySwipeAction.STAR -> SwipeReveal(if (starred) "Unstar" else "Star", Icons.Filled.Star, Color(0xFFF2B53C))
+        com.palan.hisaab.data.HistorySwipeAction.SHARE -> SwipeReveal("Share", Icons.Filled.Share, MaterialTheme.colorScheme.primary)
+        com.palan.hisaab.data.HistorySwipeAction.NONE -> null
+    }
+}
+
+private fun shareSplitSummary(context: android.content.Context, split: com.palan.hisaab.data.SplitStatusSummary) {
+    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(android.content.Intent.EXTRA_TEXT, com.palan.hisaab.ui.split.buildSplitShareText(split))
+    }
+    context.startActivity(android.content.Intent.createChooser(send, "Share split summary"))
+}
+
 /** History mode, "Singular Transaction" tab: every non-split transaction across all accounts, most recent first. Tap one to open its account. */
 @Composable
-private fun SingularHistoryList(viewModel: HomeViewModel, searching: Boolean, showCategory: Boolean, onOpenAccount: (Long) -> Unit) {
+private fun SingularHistoryList(
+    viewModel: HomeViewModel,
+    searching: Boolean,
+    showCategory: Boolean,
+    swipe: com.palan.hisaab.data.HistorySwipeConfig,
+    swipesOn: Boolean,
+    onOpenAccount: (Long) -> Unit,
+    onEdit: (com.palan.hisaab.data.entity.Transaction) -> Unit,
+    onDelete: (com.palan.hisaab.data.entity.Transaction) -> Unit,
+    onStar: (com.palan.hisaab.data.entity.Transaction) -> Unit
+) {
     val items by viewModel.singularTransactions.collectAsState()
     if (items.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -666,7 +841,20 @@ private fun SingularHistoryList(viewModel: HomeViewModel, searching: Boolean, sh
                 )
             }
             items(rows, key = { it.transaction.id }) { row ->
-                SingularTransactionCard(row, showCategory, onClick = { onOpenAccount(row.transaction.accountId) })
+                SwipeRevealRow(
+                    leftToRight = if (swipesOn) historyReveal(swipe.leftToRight, forSplits = false, starred = row.transaction.starred) else null,
+                    rightToLeft = if (swipesOn) historyReveal(swipe.rightToLeft, forSplits = false, starred = row.transaction.starred) else null,
+                    onTrigger = { ltr ->
+                        when (if (ltr) swipe.leftToRight else swipe.rightToLeft) {
+                            com.palan.hisaab.data.HistorySwipeAction.EDIT -> onEdit(row.transaction)
+                            com.palan.hisaab.data.HistorySwipeAction.DELETE -> onDelete(row.transaction)
+                            com.palan.hisaab.data.HistorySwipeAction.STAR -> onStar(row.transaction)
+                            else -> Unit
+                        }
+                    }
+                ) {
+                    SingularTransactionCard(row, showCategory, onClick = { onOpenAccount(row.transaction.accountId) })
+                }
             }
         }
         item { androidx.compose.foundation.layout.Spacer(Modifier.padding(40.dp)) }

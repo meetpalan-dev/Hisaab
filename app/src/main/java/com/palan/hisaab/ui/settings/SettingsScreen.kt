@@ -63,6 +63,7 @@ fun SettingsScreen(
     val settings by viewModel.settings.collectAsState()
     val transfer = com.palan.hisaab.ui.common.rememberDataTransfer(repository, onOpenAccount)
     var swipeTab by remember { mutableStateOf(SwipeTab.ACTIVE) }
+    var historySplitsTab by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val versionName = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "—"
@@ -248,6 +249,51 @@ fun SettingsScreen(
                     checked = settings.autoFillTodayDate,
                     onCheckedChange = viewModel::setAutoFillTodayDate
                 )
+            }
+
+            item { HorizontalDivider() }
+            item { SectionHeader("History Swipes") }
+            item {
+                Text(
+                    "In Home's History view, drag a row toward the right edge (left to right) or the left edge (right to left). " +
+                        "By default right-swipe edits and left-swipe deletes; Delete always asks first. Transactions and splits each have their own pair. " +
+                        "These follow the \"Enable swipe gestures\" switch above.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)
+                )
+            }
+            item {
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+                    listOf("Transactions" to false, "Splits" to true).forEachIndexed { index, (label, isSplits) ->
+                        SegmentedButton(
+                            selected = historySplitsTab == isSplits,
+                            onClick = { historySplitsTab = isSplits },
+                            shape = SegmentedButtonDefaults.itemShape(index = index, count = 2),
+                            enabled = settings.swipeToSettleEnabled
+                        ) { Text(label) }
+                    }
+                }
+            }
+            item {
+                val config = if (historySplitsTab) settings.historySwipeSplit else settings.historySwipeSingular
+                val choices = if (historySplitsTab) com.palan.hisaab.data.SPLIT_SWIPE_OPTIONS else com.palan.hisaab.data.SINGULAR_SWIPE_OPTIONS
+                Column {
+                    OptionRow(
+                        title = "Swipe Left to Right",
+                        subtitle = "",
+                        value = config.leftToRight.label,
+                        options = choices.map { it.label },
+                        onSelect = { viewModel.setHistorySwipe(historySplitsTab, true, choices[it]) }
+                    )
+                    OptionRow(
+                        title = "Swipe Right to Left",
+                        subtitle = "",
+                        value = config.rightToLeft.label,
+                        options = choices.map { it.label },
+                        onSelect = { viewModel.setHistorySwipe(historySplitsTab, false, choices[it]) }
+                    )
+                }
             }
 
             item { HorizontalDivider() }
@@ -442,6 +488,6 @@ private fun OptionRow(title: String, subtitle: String, value: String, options: L
                 }
             }
         }
-        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

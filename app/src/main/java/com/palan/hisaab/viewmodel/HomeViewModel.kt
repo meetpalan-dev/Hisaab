@@ -140,6 +140,8 @@ class HomeViewModel(private val repository: HisaabRepository) : ViewModel() {
         category: String?,
         isLoan: Boolean,
         photoPath: String? = null,
+        starred: Boolean = false,
+        pinned: Boolean = false,
         onDone: (accountId: Long, transactionId: Long) -> Unit
     ) {
         viewModelScope.launch {
@@ -156,11 +158,42 @@ class HomeViewModel(private val repository: HisaabRepository) : ViewModel() {
                     date = date,
                     category = category,
                     isLoan = isLoan,
-                    photoPath = photoPath
+                    photoPath = photoPath,
+                    starred = starred,
+                    pinned = pinned
                 )
             )
             onDone(accountId, newId)
         }
+    }
+
+    // -- Actions on rows in the History lists --
+    fun updateTransaction(transaction: Transaction) {
+        viewModelScope.launch { repository.updateTransaction(transaction) }
+    }
+
+    fun deleteTransaction(transaction: Transaction) {
+        viewModelScope.launch { repository.deleteTransaction(transaction) }
+    }
+
+    fun setStarred(transaction: Transaction, starred: Boolean) {
+        viewModelScope.launch { repository.setStarred(transaction.id, starred) }
+    }
+
+    fun setPinned(transaction: Transaction, pinned: Boolean) {
+        viewModelScope.launch { repository.setPinned(transaction.id, pinned) }
+    }
+
+    fun setArchived(transaction: Transaction, archived: Boolean) {
+        viewModelScope.launch { repository.setArchived(transaction.id, archived) }
+    }
+
+    fun renameSplit(splitId: Long, description: String) {
+        viewModelScope.launch { repository.renameSplit(splitId, description) }
+    }
+
+    fun deleteSplit(splitId: Long) {
+        viewModelScope.launch { repository.deleteSplit(splitId) }
     }
 
     /** Pins (or unpins) several accounts at once from selection mode. */

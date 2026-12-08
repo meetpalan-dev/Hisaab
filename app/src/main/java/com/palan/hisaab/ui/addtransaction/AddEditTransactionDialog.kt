@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -115,7 +116,7 @@ fun AddEditTransactionDialog(
     existing: Transaction?,
     autoFillTodayDate: Boolean,
     onDismiss: () -> Unit,
-    onSave: (type: TransactionType, amountMinor: Long, description: String, date: Long?, category: String?, isLoan: Boolean, photoPath: String?) -> Unit,
+    onSave: (type: TransactionType, amountMinor: Long, description: String, date: Long?, category: String?, isLoan: Boolean, photoPath: String?, starred: Boolean, pinned: Boolean) -> Unit,
     /** When set (the AI bill reader is configured), a "Read with AI" button appears once a photo is attached; it fills the form for the user to check. */
     photoReader: (suspend (photoName: String) -> Result<BillDetails>)? = null,
     onDelete: (() -> Unit)? = null,
@@ -127,9 +128,7 @@ fun AddEditTransactionDialog(
     onToggleStar: (() -> Unit)? = null,
     onTogglePin: (() -> Unit)? = null,
     onToggleArchive: (() -> Unit)? = null,
-    onToggleSettled: (() -> Unit)? = null,
-    /** When set, a new Received/Spent transaction can be marked "Settle Hisaab" — instead of saving normally, this is invoked so the caller can record it and automatically apply it against the account's outstanding hisaab. Only offered when creating a new transaction (not editing one). */
-    onStartRepayment: ((type: TransactionType, amountMinor: Long, description: String, date: Long?) -> Unit)? = null
+    onToggleSettled: (() -> Unit)? = null
 ) {
     var type by remember { mutableStateOf(existing?.type ?: TransactionType.SPENT) }
     var amountText by remember {
@@ -153,26 +152,30 @@ fun AddEditTransactionDialog(
         photo = stored
         aiMessage = null
     }
-    var isRepayment by remember { mutableStateOf(false) }
-    var isLoan by remember { mutableStateOf(existing?.isLoan ?: false) }
-    val repaymentEligible = existing == null && onStartRepayment != null &&
-        (type == TransactionType.RECEIVED || type == TransactionType.SPENT)
-    // A repayment is never itself a new loan — it's the money settling one back.
-    val loanToggleVisible = !(isRepayment && repaymentEligible)
+    val isNew = existing == null
+    // Loans are no longer something you can create here; an old loan entry being edited keeps its flag so its balance behaviour is unchanged.
+    val isLoan = existing?.isLoan ?: false
+    // For a new entry, star/pin are chosen here and applied on Save; when editing, they act immediately (see onToggleStar / onTogglePin).
+    var newStarred by remember { mutableStateOf(false) }
+    var newPinned by remember { mutableStateOf(false) }
+    val starredNow = if (isNew) newStarred else existing?.starred == true
+    val pinnedNow = if (isNew) newPinned else existing?.pinned == true
     val categoryStyle = categoryStyleFor(category)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (existing == null) (if (accountSection != null) "New Transaction" else "Add Transaction") else "Edit Transaction", fontWeight = FontWeight.SemiBold) },
+        // Wider than the platform default so the fields breathe and the whole form fits with little or no scrolling.
+        modifier = Modifier.padding(horizontal = 12.dp).fillMaxWidth(),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        title = { Text(if (isNew) (if (accountSection != null) "New Transaction" else "Add Transaction") else "Edit Transaction", fontWeight = FontWeight.SemiBold) },
         text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                if (accountSection != null) {
-                    accountSection()
-                    androidx.compose.foundation.layout.Spacer(Modifier.height(16.dp))
-                }
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                accountSection?.invoke()
                 TypeSegment(selected = type, onSelect = { type = it })
 
-                // -- The essentials: amount, what it was, when. Every row shares one look: a leading icon, then the value. --
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = { amountText = it },
@@ -181,7 +184,7 @@ fun AddEditTransactionDialog(
                     textStyle = MaterialTheme.typography.titleLarge,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
+                    modifier = Modifier.fillMaxWidth()
                 )
 
                 OutlinedTextField(
@@ -190,64 +193,52 @@ fun AddEditTransactionDialog(
                     label = { Text("Description") },
                     leadingIcon = { Icon(Icons.Filled.EditNote, contentDescription = null) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
+                    modifier = Modifier.fillMaxWidth()
                 )
 
-                FieldRow(
-                    icon = { Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                    onClick = { showDatePicker = true },
-                    bordered = true,
-                    modifier = Modifier.padding(top = 10.dp),
-                    trailing = if (date != null) {
-                        {
-                            IconButton(onClick = { date = null }, modifier = Modifier.size(32.dp)) {
-                                Icon(Icons.Filled.Close, contentDescription = "Clear date", modifier = Modifier.size(18.dp))
-                            }
-                        }
-                    } else null
-                ) {
-                    Text("Date", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(date?.let { Date(it).toDisplayString() } ?: "None — tap to set", style = MaterialTheme.typography.bodyLarge)
+                // Date and category share one row to keep the form short.
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    CompactCell(
+                        icon = { Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp)) },
+                        label = "Date",
+                        value = date?.let { Date(it).toDisplayString() } ?: "No date",
+                        onClick = { showDatePicker = true },
+                        modifier = Modifier.weight(1f)
+                    )
+                    CompactCell(
+                        icon = {
+                            if (categoryStyle != null) CategoryBadge(categoryStyle.icon, categoryStyle.color, size = 24.dp)
+                            else Icon(Icons.Filled.MoreHoriz, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+                        },
+                        label = "Category",
+                        value = categoryStyle?.name ?: "None",
+                        onClick = { showCategorySheet = true },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
 
-                FieldRow(
-                    icon = {
-                        if (categoryStyle != null) CategoryBadge(categoryStyle.icon, categoryStyle.color, size = 28.dp)
-                        else Icon(Icons.Filled.MoreHoriz, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    },
-                    onClick = { showCategorySheet = true },
-                    bordered = true,
-                    modifier = Modifier.padding(top = 10.dp),
-                    trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                ) {
-                    Text("Category (optional)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(categoryStyle?.name ?: "None", style = MaterialTheme.typography.bodyLarge)
-                }
-
-                // -- Bill photo: attach now, fill in the details later (or let the AI reader do it) --
-                SectionLabel("Bill photo")
+                // Bill photo: attach now, fill in the details later (or let the AI reader do it).
                 val attached = photo
                 if (attached == null) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(onClick = photoActions.takePhoto, modifier = Modifier.weight(1f)) {
+                        OutlinedButton(onClick = photoActions.takePhoto, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp)) {
                             Icon(Icons.Filled.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text("  Take photo")
+                            Text("  Camera", maxLines = 1)
                         }
-                        OutlinedButton(onClick = photoActions.pickFromGallery, modifier = Modifier.weight(1f)) {
+                        OutlinedButton(onClick = photoActions.pickFromGallery, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp)) {
                             Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text("  Gallery")
+                            Text("  Gallery", maxLines = 1)
                         }
                     }
                     Text(
-                        "Save with just a photo and fill in the details later.",
+                        "Bill photo — a photo alone is enough; add details later.",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 6.dp)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        BillThumbnail(attached, size = 84.dp, onClick = { showPhotoViewer = true })
-                        Column(modifier = Modifier.padding(start = 12.dp)) {
+                        BillThumbnail(attached, size = 64.dp, onClick = { showPhotoViewer = true })
+                        Column(modifier = Modifier.padding(start = 10.dp)) {
                             Row {
                                 TextButton(onClick = photoActions.takePhoto) { Text("Retake") }
                                 TextButton(onClick = { photo = null; aiMessage = null }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
@@ -255,6 +246,7 @@ fun AddEditTransactionDialog(
                             if (photoReader != null) {
                                 OutlinedButton(
                                     enabled = !aiBusy,
+                                    contentPadding = PaddingValues(horizontal = 12.dp),
                                     onClick = {
                                         aiBusy = true
                                         aiMessage = null
@@ -281,45 +273,30 @@ fun AddEditTransactionDialog(
                         }
                     }
                     aiMessage?.let {
-                        Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp))
+                        Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     }
                 }
 
-                // -- Less common options, grouped quietly below --
-                if (loanToggleVisible || repaymentEligible) {
-                    SectionLabel("Other details")
-                    if (loanToggleVisible) {
-                        ToggleRow(
-                            icon = Icons.Filled.AccountBalanceWallet,
-                            title = "Loan",
-                            subtitle = if (type == TransactionType.SPENT) "A loan you gave — they owe this back to you" else "A loan you took — you owe this back to them",
-                            checked = isLoan,
-                            onCheckedChange = { isLoan = it }
+                // Quick actions. New entry: star and pin (applied on Save). Existing entry: the full set, acting at once.
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = if (isNew) Arrangement.spacedBy(8.dp) else Arrangement.SpaceBetween) {
+                    if (isNew || onToggleStar != null) {
+                        ActionIcon(
+                            if (starredNow) Icons.Filled.Star else Icons.Filled.StarBorder,
+                            if (starredNow) "Remove star" else "Star transaction",
+                            active = starredNow,
+                            onClick = { if (isNew) newStarred = !newStarred else onToggleStar?.invoke() }
                         )
                     }
-                    if (repaymentEligible) {
-                        ToggleRow(
-                            icon = Icons.Filled.DoneAll,
-                            title = "Settle Hisaab",
-                            subtitle = if (type == TransactionType.SPENT) "This amount will automatically be applied against what you owe them, oldest first" else "This amount will automatically be applied against what they owe you, oldest first",
-                            checked = isRepayment,
-                            onCheckedChange = { isRepayment = it }
+                    if (isNew || onTogglePin != null) {
+                        ActionIcon(
+                            Icons.Filled.PushPin,
+                            if (pinnedNow) "Unpin" else "Pin to top",
+                            active = pinnedNow,
+                            onClick = { if (isNew) newPinned = !newPinned else onTogglePin?.invoke() }
                         )
                     }
-                }
-
-                // -- Actions on an existing transaction: one compact row of icon buttons, lit when on --
-                if (onToggleStar != null || onTogglePin != null || onToggleArchive != null || onToggleSettled != null || onDelete != null) {
-                    SectionLabel("Actions")
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        if (onToggleStar != null) {
-                            val starred = existing?.starred == true
-                            ActionIcon(if (starred) Icons.Filled.Star else Icons.Filled.StarBorder, if (starred) "Remove star" else "Star transaction", active = starred, onClick = onToggleStar)
-                        }
-                        if (onTogglePin != null) {
-                            val pinned = existing?.pinned == true
-                            ActionIcon(Icons.Filled.PushPin, if (pinned) "Unpin" else "Pin to top", active = pinned, onClick = onTogglePin)
-                        }
+                    if (!isNew) {
                         if (onToggleArchive != null) {
                             val archived = existing?.archived == true
                             ActionIcon(if (archived) Icons.Filled.Unarchive else Icons.Filled.Archive, if (archived) "Unarchive" else "Archive", active = archived, onClick = onToggleArchive)
@@ -342,16 +319,12 @@ fun AddEditTransactionDialog(
                     // A photo is enough on its own: the entry is saved with amount 0 as "details pending".
                     val photoOnly = photo != null && (minor <= 0 || description.isBlank())
                     if (saveEnabled && ((minor > 0 && description.isNotBlank()) || photoOnly)) {
-                        if (isRepayment && repaymentEligible && !photoOnly) {
-                            onStartRepayment?.invoke(type, minor, description.trim(), date)
-                        } else {
-                            onSave(type, minor.coerceAtLeast(0L), description.trim().ifBlank { "Bill photo" }, date, category, isLoan, photo)
-                        }
+                        onSave(type, minor.coerceAtLeast(0L), description.trim().ifBlank { "Bill photo" }, date, category, isLoan, photo, newStarred, newPinned)
                     }
                 }
             ) {
                 val detailsMissing = photo != null && (Money.rupeeStringToMinor(amountText) <= 0 || description.isBlank())
-                Text(if (detailsMissing) "Save photo" else if (isRepayment && repaymentEligible) "Settle" else "Save")
+                Text(if (detailsMissing) "Save photo" else "Save")
             }
         },
         dismissButton = {
@@ -385,7 +358,10 @@ fun AddEditTransactionDialog(
                 }) { Text("OK") }
             },
             dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) { Text("Cancel") }
+                Row {
+                    if (date != null) TextButton(onClick = { date = null; showDatePicker = false }) { Text("Clear") }
+                    TextButton(onClick = { showDatePicker = false }) { Text("Cancel") }
+                }
             }
         ) {
             DatePicker(state = pickerState)
@@ -568,6 +544,33 @@ private fun CategorySheet(selected: String?, onSelect: (String?) -> Unit, onDism
                     }
                 }
             }
+        }
+    }
+}
+
+/** A small bordered tap-target (same outline and corner as the text fields) with an icon, a tiny label and one line of value. */
+@Composable
+private fun CompactCell(
+    icon: @Composable () -> Unit,
+    label: String,
+    value: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(4.dp)
+    Row(
+        modifier = modifier
+            .height(56.dp)
+            .clip(shape)
+            .border(1.dp, MaterialTheme.colorScheme.outline, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        icon()
+        Column(modifier = Modifier.padding(start = 8.dp).weight(1f)) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
