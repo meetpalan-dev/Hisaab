@@ -629,7 +629,9 @@ private fun AccountCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
-    val isNegative = summary.balance < 0
+    val isUpi = summary.account.name.equals(com.palan.hisaab.data.UPI_ACCOUNT_NAME, ignoreCase = true)
+    // A payment history has no meaningful balance, so the UPI card shows none.
+    val isNegative = summary.balance < 0 && !isUpi
     Card(
         modifier = Modifier.fillMaxWidth()
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
@@ -650,7 +652,9 @@ private fun AccountCard(
                 }
                 androidx.compose.foundation.layout.Spacer(Modifier.width(4.dp))
             }
-            if (summary.account.name.equals("Me", ignoreCase = true)) MeAvatar() else InitialsAvatar(name = summary.account.name)
+            if (summary.account.name.equals("Me", ignoreCase = true)) MeAvatar()
+            else if (isUpi) com.palan.hisaab.ui.common.UpiAvatar()
+            else InitialsAvatar(name = summary.account.name)
             androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -677,7 +681,13 @@ private fun AccountCard(
                         )
                     }
                 }
-                if (isNegative) {
+                if (isUpi) {
+                    Text(
+                        "Payment history",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else if (isNegative) {
                     Text(
                         "You owe",
                         style = MaterialTheme.typography.labelSmall,
@@ -685,12 +695,14 @@ private fun AccountCard(
                     )
                 }
             }
-            Text(
-                text = Money.format(summary.balance),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = if (isNegative) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-            )
+            if (!isUpi) {
+                Text(
+                    text = Money.format(summary.balance),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isNegative) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                )
+            }
         }
     }
 }

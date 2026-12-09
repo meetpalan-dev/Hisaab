@@ -28,7 +28,6 @@ fun CreateAccountDialog(
     onCreate: (name: String, startingBalance: String, phoneNumber: String) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
-    var startingBalance by remember { mutableStateOf("") }
     var phoneNumber by remember { mutableStateOf("") }
     // Fills name and phone from a chosen contact; both stay editable afterwards.
     val pickContact = rememberContactPicker { contact ->
@@ -57,15 +56,6 @@ fun CreateAccountDialog(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
                 )
                 OutlinedTextField(
-                    value = startingBalance,
-                    onValueChange = { startingBalance = it },
-                    label = { Text("Starting balance (optional)") },
-                    placeholder = { Text("₹ 0") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
-                )
-                OutlinedTextField(
                     value = phoneNumber,
                     onValueChange = { phoneNumber = it },
                     label = { Text("Phone number (optional)") },
@@ -78,7 +68,7 @@ fun CreateAccountDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { if (name.isNotBlank()) onCreate(name, startingBalance, phoneNumber) },
+                onClick = { if (name.isNotBlank()) onCreate(name, "", phoneNumber) },
                 enabled = name.isNotBlank()
             ) { Text("Create") }
         },

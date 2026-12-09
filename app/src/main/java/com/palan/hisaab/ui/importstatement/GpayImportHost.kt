@@ -32,6 +32,7 @@ import com.palan.hisaab.util.GpayParseResult
 import com.palan.hisaab.util.Money
 import com.palan.hisaab.util.extractPdfText
 import com.palan.hisaab.util.parseGpayStatement
+import com.palan.hisaab.util.upiSourceLabel
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -90,6 +91,7 @@ fun GpayImportHost(
                     val received = entries.filter { it.received }.sumOf { it.amountMinor }
                     val fresh = entries.size - current.alreadyThere
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(upiSourceLabel(current.parsed.sourceKey), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                         Text("${entries.size} payments, ${fmt.format(Date(from))} – ${fmt.format(Date(to))}", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Spent", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -100,7 +102,7 @@ fun GpayImportHost(
                             Text(Money.format(received), color = GreenReceived)
                         }
                         Text(
-                            if (fresh == 0) "All of these are already in Hisaab — nothing new to add."
+                            if (fresh == 0) "All of these are already in Hisaab. Tap Update to tag them with this app and number; your edits are kept."
                             else "$fresh will be added to the \"$UPI_ACCOUNT_NAME\" account" +
                                 if (current.alreadyThere > 0) "; ${current.alreadyThere} already imported will be skipped." else ".",
                             modifier = Modifier.padding(top = 6.dp)
@@ -115,9 +117,11 @@ fun GpayImportHost(
                     }
                 }
                 is ImportState.Done -> Text(
-                    if (current.result.added == 0) "Nothing new — all ${current.result.duplicates} were already imported."
+                    if (current.result.added == 0) "Nothing new to add — all ${current.result.duplicates} were already imported" +
+                        (if (current.result.linked > 0) ", ${current.result.linked} updated with this app and number." else ".")
                     else "Added ${current.result.added} payments to \"$UPI_ACCOUNT_NAME\"" +
-                        if (current.result.duplicates > 0) ", skipped ${current.result.duplicates} already imported." else "."
+                        (if (current.result.duplicates > 0) ", skipped ${current.result.duplicates} already imported" else "") +
+                        (if (current.result.linked > 0) ", ${current.result.linked} updated with this app and number." else ".")
                 )
             }
         },
@@ -125,11 +129,9 @@ fun GpayImportHost(
             when (current) {
                 is ImportState.Ready -> {
                     val fresh = current.parsed.entries.size - current.alreadyThere
-                    if (fresh > 0) {
-                        TextButton(onClick = {
-                            scope.launch { state = ImportState.Done(repository.importUpiStatement(current.parsed.entries)) }
-                        }) { Text("Import $fresh") }
-                    } else TextButton(onClick = onClose) { Text("Close") }
+                    TextButton(onClick = {
+                        scope.launch { state = ImportState.Done(repository.importUpiStatement(current.parsed.entries)) }
+                    }) { Text(if (fresh > 0) "Import $fresh" else "Update") }
                 }
                 is ImportState.Done -> {
                     val id = current.result.accountId

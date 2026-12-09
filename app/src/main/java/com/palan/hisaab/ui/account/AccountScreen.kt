@@ -78,6 +78,14 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.palan.hisaab.data.HisaabRepository
 import com.palan.hisaab.data.RepaymentResult
 import com.palan.hisaab.data.MessageApp
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material.icons.filled.FileDownload
+import com.palan.hisaab.util.upiSourceLabel
+import com.palan.hisaab.util.upiIdentifierOf
+import com.palan.hisaab.ui.common.UpiSourceBadge
+import com.palan.hisaab.ui.common.UpiAvatar
 import com.palan.hisaab.util.BillPhotos
 import com.palan.hisaab.util.BillDetails
 import com.palan.hisaab.util.AiBillReader
@@ -180,6 +188,14 @@ fun AccountScreen(
     var filter by remember { mutableStateOf(HistoryFilter.ACTIVE) }
     var accountView by remember { mutableStateOf(AccountView.TABS) }
     val isMeAccount = state.accountName.equals("Me", ignoreCase = true)
+    // The UPI account is a statement history, not a ledger with a person: no balance, no Active/Cleared,
+    // just the payments, filterable by which UPI app/number they came from, with an Import button.
+    val isUpiAccount = state.accountName.equals(com.palan.hisaab.data.UPI_ACCOUNT_NAME, ignoreCase = true)
+    var upiSourceFilter by remember { mutableStateOf<String?>(null) }
+    var statementToImport by remember { mutableStateOf<android.net.Uri?>(null) }
+    val pickStatement = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) statementToImport = uri }
     // Non-null only when the optional AI bill reader is set up in Settings; the dialog then offers "Read with AI".
     val photoReader: (suspend (String) -> Result<BillDetails>)? =
         if (AiBillReader.isConfigured(settings)) { name -> AiBillReader.read(context, settings, name) } else null
@@ -259,7 +275,9 @@ fun AccountScreen(
     val tabTransactions = when (accountView) {
         AccountView.STARRED -> state.starredTransactions
         AccountView.ARCHIVED -> state.archivedTransactions
-        AccountView.TABS -> when (filter) {
+        AccountView.TABS -> if (isUpiAccount) {
+            state.unarchivedTransactions.filter { upiSourceFilter == null || it.upiSource == upiSourceFilter }
+        } else when (filter) {
             HistoryFilter.ACTIVE -> state.activeTransactions
             HistoryFilter.ALL -> state.unarchivedTransactions
             HistoryFilter.CLEARED -> state.clearedTransactions
@@ -272,7 +290,7 @@ fun AccountScreen(
     // Each tab has its own swipe assignments (Settings > Swipe Gestures); the Starred and Archived
     // views follow the All tab's. The master switch turns every swipe off, and so does selecting.
     val swipeTab = when (accountView) {
-        AccountView.TABS -> when (filter) {
+        AccountView.TABS -> if (isUpiAccount) SwipeTab.ALL else when (filter) {
             HistoryFilter.ACTIVE -> SwipeTab.ACTIVE
             HistoryFilter.ALL -> SwipeTab.ALL
             HistoryFilter.CLEARED -> SwipeTab.CLEARED
@@ -366,6 +384,15 @@ fun AccountScreen(
             TopAppBar(
                 title = {
                     if (selectionMode) Text("${selectedIds.size} selected", fontWeight = FontWeight.SemiBold)
+                    else if (isUpiAccount) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            UpiAvatar(size = 32.dp)
+                            Column(modifier = Modifier.padding(start = 10.dp)) {
+                                Text("UPI", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+                                Text("Payment history", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
                     else if (isMeAccount) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             MeAvatar(size = 32.dp)
@@ -460,6 +487,12 @@ fun AccountScreen(
                                     accountView = if (accountView == AccountView.ARCHIVED) AccountView.TABS else AccountView.ARCHIVED
                                 }
                             )
+                            if (isMeAccount) {
+                                DropdownMenuItem(
+                                    text = { Text("Initial balance") },
+                                    onClick = { showAccountMenu = false; showInitialBalanceDialog = true }
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text("Edit Account") },
                                 onClick = { showAccountMenu = false; showEditAccountDialog = true }
@@ -476,10 +509,14 @@ fun AccountScreen(
         }
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            BalanceHeader(
-                state = state,
-                onEditInitialBalance = { showInitialBalanceDialog = true }
-            )
+            if (isUpiAccount) {
+                UpiHeader(state, upiSourceFilter)
+            } else {
+                BalanceHeader(
+                    state = state,
+                    onEditInitialBalance = { showInitialBalanceDialog = true }
+                )
+            }
             if (isMeAccount) MeMonthStrip(state)
 
             if (accountView != AccountView.TABS) {
@@ -504,6 +541,13 @@ fun AccountScreen(
                     }
                     TextButton(onClick = { accountView = AccountView.TABS }) { Text("Done") }
                 }
+            } else if (isUpiAccount) {
+                UpiSourceBar(
+                    sources = state.transactions.mapNotNull { it.upiSource }.distinct().sorted(),
+                    selected = upiSourceFilter,
+                    onSelect = { upiSourceFilter = if (upiSourceFilter == it) null else it },
+                    onImport = { pickStatement.launch(arrayOf("application/pdf")) }
+                )
             } else if (state.transactions.isNotEmpty()) {
                 // Same pattern as the Home screen's action row: two primary views side by side, and a
                 // small icon toggle for the secondary "All" history view. Active / Cleared are strict
@@ -768,6 +812,15 @@ fun AccountScreen(
         )
     }
 
+    statementToImport?.let { uri ->
+        com.palan.hisaab.ui.importstatement.GpayImportHost(
+            uri = uri,
+            repository = repository,
+            onClose = { statementToImport = null },
+            onOpenAccount = { statementToImport = null }
+        )
+    }
+
     if (showInitialBalanceDialog) {
         InitialBalanceDialog(
             currentMinor = state.initialBalance,
@@ -833,11 +886,14 @@ private fun BalanceHeader(state: AccountUiState, onEditInitialBalance: () -> Uni
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                StatColumn(
-                    label = "Initial Balance",
-                    value = Money.format(state.initialBalance),
-                    modifier = Modifier.clickable { onEditInitialBalance() }
-                )
+                // An opening balance is only shown when there is one (Me can set it from the ⋮ menu).
+                if (state.initialBalance != 0L) {
+                    StatColumn(
+                        label = "Initial Balance",
+                        value = Money.format(state.initialBalance),
+                        modifier = Modifier.clickable { onEditInitialBalance() }
+                    )
+                }
                 StatColumn(label = "Received", value = Money.format(state.received), valueColor = GreenReceived, leadingIcon = Icons.Filled.ArrowDownward)
                 StatColumn(label = "Spent", value = Money.format(state.spent), valueColor = RedSpent, leadingIcon = Icons.Filled.ArrowUpward)
             }
@@ -851,6 +907,96 @@ private fun BalanceHeader(state: AccountUiState, onEditInitialBalance: () -> Uni
                     StatColumn(label = "You owe (Loan Taken)", value = Money.format(state.loanTaken), valueColor = RedSpent)
                 }
             }
+        }
+    }
+}
+
+/**
+ * The UPI account's header: what came in and went out (for the selected app/number, or all), and
+ * which source is showing. No current/initial balance — for a payment history it means nothing.
+ */
+@Composable
+private fun UpiHeader(state: AccountUiState, sourceFilter: String?) {
+    val shown = state.unarchivedTransactions.filter { sourceFilter == null || it.upiSource == sourceFilter }
+    val received = shown.filter { it.type == TransactionType.RECEIVED }.sumOf { it.amountMinor }
+    val spent = shown.filter { it.type == TransactionType.SPENT }.sumOf { it.amountMinor }
+    val sources = state.transactions.mapNotNull { it.upiSource }.distinct()
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(Spacing.normal),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
+    ) {
+        Column(modifier = Modifier.padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (sourceFilter != null) UpiSourceBadge(sourceFilter, size = 28.dp) else UpiAvatar(size = 28.dp)
+                Text(
+                    when {
+                        sourceFilter != null -> upiSourceLabel(sourceFilter)
+                        sources.size > 1 -> "All UPI sources"
+                        sources.size == 1 -> upiSourceLabel(sources.first())
+                        else -> "No statements imported yet"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 10.dp)
+                )
+            }
+            androidx.compose.foundation.layout.Spacer(Modifier.height(14.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                StatColumn(label = "Received", value = Money.format(received), valueColor = GreenReceived, leadingIcon = Icons.Filled.ArrowDownward)
+                StatColumn(label = "Spent", value = Money.format(spent), valueColor = RedSpent, leadingIcon = Icons.Filled.ArrowUpward)
+                StatColumn(label = "Payments", value = shown.size.toString())
+            }
+        }
+    }
+}
+
+/**
+ * Replaces Active / Cleared on the UPI account: one round icon per imported UPI app + number
+ * (tap to show just that one, tap again for all) and an Import button for adding a statement.
+ */
+@Composable
+private fun UpiSourceBar(sources: List<String>, selected: String?, onSelect: (String) -> Unit, onImport: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val accentContainer = lerp(scheme.surface, scheme.primary, 0.26f)
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.normal, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier.weight(1f).horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            sources.forEach { key ->
+                val isSelected = selected == key
+                val id = upiIdentifierOf(key)
+                Row(
+                    modifier = Modifier
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (isSelected) accentContainer else androidx.compose.ui.graphics.Color.Transparent)
+                        .border(1.dp, if (isSelected) scheme.primary else scheme.outlineVariant, RoundedCornerShape(14.dp))
+                        .clickable { onSelect(key) }
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    UpiSourceBadge(key, size = 28.dp)
+                    if (id.isNotBlank()) {
+                        Text("…${id.takeLast(4)}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
+            }
+        }
+        OutlinedButton(
+            onClick = onImport,
+            modifier = Modifier.height(44.dp),
+            shape = RoundedCornerShape(14.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp)
+        ) {
+            Icon(Icons.Filled.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text("  Import")
         }
     }
 }
@@ -1131,7 +1277,7 @@ private fun buildShareText(state: AccountUiState, transactions: List<Transaction
     val sb = StringBuilder()
     sb.appendLine(state.accountName)
     sb.appendLine()
-    sb.appendLine("Initial Balance: ${Money.format(state.initialBalance)}")
+    if (state.initialBalance != 0L) sb.appendLine("Initial Balance: ${Money.format(state.initialBalance)}")
     sb.appendLine()
     if (transactions.size != state.transactions.size) {
         sb.appendLine("Selection: ${transactions.size} of ${state.transactions.size} transactions")

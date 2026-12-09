@@ -165,9 +165,17 @@ class HisaabRepository(private val db: AppDatabase) {
     suspend fun importUpiStatement(entries: List<com.palan.hisaab.util.UpiEntry>): UpiImportResult = db.withTransaction {
         if (entries.isEmpty()) return@withTransaction UpiImportResult(accountId = null, added = 0, duplicates = 0)
         val existing = entries.map { it.externalId }.distinct().chunked(400).flatMap { transactionDao.findExternalIds(it) }.toSet()
+        // Payments already here are left exactly as they are (any edits stay) — only their source label
+        // is refreshed, so sharing the same Google Pay account's statement again keeps one tidy source.
+        var linked = 0
+        for (e in entries) {
+            if (e.externalId in existing && e.source.isNotBlank()) linked += transactionDao.setUpiSource(e.externalId, e.source)
+        }
         val fresh = entries.filter { it.externalId !in existing }
-        if (fresh.isEmpty()) return@withTransaction UpiImportResult(accountDao.findByExactName(UPI_ACCOUNT_NAME)?.id, 0, entries.size)
-        val accountId = accountDao.findByExactName(UPI_ACCOUNT_NAME)?.id ?: accountDao.insert(Account(name = UPI_ACCOUNT_NAME))
+        val duplicates = entries.size - fresh.size
+        if (fresh.isEmpty()) return@withTransaction UpiImportResult(accountDao.findByExactName(UPI_ACCOUNT_NAME)?.id, 0, duplicates, linked)
+        // The UPI account is created pinned, so it sits at the top of Home from the start.
+        val accountId = accountDao.findByExactName(UPI_ACCOUNT_NAME)?.id ?: accountDao.insert(Account(name = UPI_ACCOUNT_NAME, pinned = true))
         for (e in fresh) {
             transactionDao.insert(
                 Transaction(
@@ -176,11 +184,12 @@ class HisaabRepository(private val db: AppDatabase) {
                     amountMinor = e.amountMinor,
                     description = e.counterparty,
                     date = e.dateMillis,
-                    externalId = e.externalId
+                    externalId = e.externalId,
+                    upiSource = e.source.ifBlank { null }
                 )
             )
         }
-        UpiImportResult(accountId, fresh.size, entries.size - fresh.size)
+        UpiImportResult(accountId, fresh.size, duplicates, linked)
     }
 
     suspend fun getAllPhotoPaths(): List<String> = transactionDao.getAllPhotoPaths()
@@ -861,6 +870,7 @@ class HisaabRepository(private val db: AppDatabase) {
                     tObj.put("pinned", t.pinned)
                     tObj.put("archived", t.archived)
                     tObj.put("externalId", t.externalId ?: org.json.JSONObject.NULL)
+                    tObj.put("upiSource", t.upiSource ?: org.json.JSONObject.NULL)
                     txnArr.put(tObj)
                 }
             accObj.put("transactions", txnArr)
@@ -988,7 +998,8 @@ class HisaabRepository(private val db: AppDatabase) {
                             starred = tObj.optBoolean("starred", false),
                             pinned = tObj.optBoolean("pinned", false),
                             archived = tObj.optBoolean("archived", false),
-                            externalId = if (tObj.isNull("externalId")) null else tObj.optString("externalId").takeIf { it.isNotBlank() }
+                            externalId = if (tObj.isNull("externalId")) null else tObj.optString("externalId").takeIf { it.isNotBlank() },
+                            upiSource = if (tObj.isNull("upiSource")) null else tObj.optString("upiSource").takeIf { it.isNotBlank() }
                         )
                     )
                     added++
@@ -1191,4 +1202,4 @@ data class SplitAccountInfo(val effectiveCosts: Map<Long, Long>, val payBackIds:
 const val UPI_ACCOUNT_NAME = "UPI"
 
 /** Outcome of [HisaabRepository.importUpiStatement]; [accountId] is null when there was nothing to import. */
-data class UpiImportResult(val accountId: Long?, val added: Int, val duplicates: Int)
+data class UpiImportResult(val accountId: Long?, val added: Int, val duplicates: Int, val linked: Int = 0)

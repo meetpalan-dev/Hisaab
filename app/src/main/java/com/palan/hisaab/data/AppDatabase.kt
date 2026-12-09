@@ -19,7 +19,7 @@ import com.palan.hisaab.data.entity.Transaction
 
 @Database(
     entities = [Account::class, Transaction::class, RepaymentAllocation::class, SplitRecord::class, SplitParticipantRecord::class],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -146,13 +146,22 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** Records which UPI app/number an imported payment came from, and keeps the UPI account pinned. Existing Google Pay imports get a provisional source until their statement is shared again. */
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE transactions ADD COLUMN upiSource TEXT")
+                db.execSQL("UPDATE transactions SET upiSource = 'gpay:' WHERE externalId LIKE 'gpay:%'")
+                db.execSQL("UPDATE accounts SET pinned = 1 WHERE name = 'UPI' COLLATE NOCASE")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "hisaab.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11).build().also { INSTANCE = it }
             }
         }
     }

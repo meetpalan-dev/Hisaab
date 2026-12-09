@@ -60,6 +60,10 @@ class GpayStatementTest {
         assertTrue(result.isGpayStatement)
         assertEquals(0, result.unreadable)
         assertEquals(5, result.entries.size)
+        // The holder's number comes from the statement header and tags every payment.
+        assertEquals("7567740067", result.identifier)
+        assertEquals("gpay:7567740067", result.sourceKey)
+        assertTrue(result.entries.all { it.source == "gpay:7567740067" })
 
         val first = result.entries[0]
         assertEquals("gpay:124398104637", first.externalId)

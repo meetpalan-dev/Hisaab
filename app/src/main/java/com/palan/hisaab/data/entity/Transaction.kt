@@ -60,6 +60,8 @@ data class Transaction(
     val needsReview: Boolean = false,
     /** Identifies where an imported transaction came from (e.g. "gpay:<UPI transaction id>") so importing the same statement again never adds it twice. Null for transactions entered by hand. */
     val externalId: String? = null,
+    /** For imported UPI payments: which app and phone number it came from, as "<provider>:<phone>" (e.g. "gpay:7567740067"). */
+    val upiSource: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )

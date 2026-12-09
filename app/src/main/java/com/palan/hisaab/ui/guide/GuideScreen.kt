@@ -102,7 +102,7 @@ private val GUIDE_PAGES = listOf(
             "Everything is stored on this device only. There's no account and no cloud. Bill photos are stored here too, and are not included in backups yet.",
             "In Settings, use Backup to save a copy and Restore to bring it back — do this before changing phones.",
             "You can also import hisabs from text, Excel or JSON. If an account name already exists you can merge it or keep it separate.",
-            "Google Pay history: in Google Pay, choose a statement period and share the PDF to Hisaab. Every payment goes into a \"UPI\" account (paid = Spent, received = Received). Share it again any time — payments already imported are skipped, never duplicated.",
+            "Google Pay history: in Google Pay, choose a statement period and share the PDF to Hisaab. Every payment goes into a \"UPI\" account (paid = Spent, received = Received). Share it again any time — payments already imported are skipped, never duplicated. The UPI account shows one round icon per app and number (tap to filter) and has its own Import button; other phones you import appear as extra icons beside the first.",
             "You can reopen this guide any time from Settings → How to use Hisaab."
         )
     )

@@ -17,11 +17,23 @@ data class UpiEntry(
     val received: Boolean,
     val counterparty: String,
     val amountMinor: Long,
-    val dateMillis: Long
+    val dateMillis: Long,
+    /** "<provider>:<phone>" of the statement this came from (see [upiSourceKey]); blank if unknown. */
+    val source: String = ""
 )
 
 /** [isGpayStatement] is false when the text doesn't look like one at all; [unreadable] counts dated entries that were left out because a field couldn't be read. */
-data class GpayParseResult(val entries: List<UpiEntry>, val unreadable: Int, val isGpayStatement: Boolean)
+data class GpayParseResult(
+    val entries: List<UpiEntry>,
+    val unreadable: Int,
+    val isGpayStatement: Boolean,
+    /** The phone number printed at the top of the statement, if found. */
+    val identifier: String? = null,
+    val email: String? = null
+) {
+    /** Where these payments come from, e.g. "gpay:7567740067". */
+    val sourceKey: String get() = upiSourceKey(UpiProvider.GPAY, identifier)
+}
 
 /** Pulls the text out of a PDF the user shared. Runs off the main thread. */
 suspend fun extractPdfText(context: Context, uri: Uri): String = withContext(Dispatchers.Default) {
@@ -32,6 +44,7 @@ suspend fun extractPdfText(context: Context, uri: Uri): String = withContext(Dis
     }
 }
 
+private val HEADER_ID = Regex("""(\+?\d{10,13})\s*,\s*([\w.+-]+@[\w.-]+\.\w+)""")
 private val ENTRY_START = Regex("""\d{2} [A-Z][a-z]{2}, \d{4}""")
 private val TIME = Regex("""(\d{1,2}:\d{2})\s?([AP]M)""")
 private val UPI_ID = Regex("""UPI Transaction ID:\s*(\d{6,})""")
@@ -50,6 +63,11 @@ private val AMOUNT = Regex("""[₹\u20B9]\s*([\d,]+(?:\.\d{1,2})?)""")
  */
 fun parseGpayStatement(text: String): GpayParseResult {
     if (!text.contains("UPI Transaction ID")) return GpayParseResult(emptyList(), 0, false)
+    // The statement's header names the holder: "7567740067, someone@gmail.com".
+    val header = HEADER_ID.find(text.take(2000))
+    val identifier = header?.groupValues?.get(1)?.filter { it.isDigit() }?.takeLast(10)
+    val email = header?.groupValues?.get(2)
+    val sourceKey = upiSourceKey(UpiProvider.GPAY, identifier)
     val starts = ENTRY_START.findAll(text).map { it.range.first }.toList()
     val format = SimpleDateFormat("dd MMM, yyyy hh:mm a", Locale.ENGLISH).apply { isLenient = false }
     val seen = LinkedHashMap<String, UpiEntry>()
@@ -80,8 +98,8 @@ fun parseGpayStatement(text: String): GpayParseResult {
             .ifEmpty { "Unknown" }
         val key = "gpay:$id"
         if (key !in seen) {
-            seen[key] = UpiEntry(key, party.groupValues[1] == "Received from", name, amountMinor, millis)
+            seen[key] = UpiEntry(key, party.groupValues[1] == "Received from", name, amountMinor, millis, sourceKey)
         }
     }
-    return GpayParseResult(seen.values.toList(), unreadable, true)
+    return GpayParseResult(seen.values.toList(), unreadable, true, identifier, email)
 }

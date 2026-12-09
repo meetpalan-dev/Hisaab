@@ -123,6 +123,10 @@ interface TransactionDao {
     )
     fun search(query: String): Flow<List<Transaction>>
 
+    /** Re-labels an already-imported payment with the app/number its statement came from; returns how many rows changed (0 if already correct). */
+    @Query("UPDATE transactions SET upiSource = :source WHERE externalId = :externalId AND (upiSource IS NULL OR upiSource != :source)")
+    suspend fun setUpiSource(externalId: String, source: String): Int
+
     /** Which of [ids] already exist as imported transactions (callers pass modest chunks to stay under SQLite's variable limit). */
     @Query("SELECT externalId FROM transactions WHERE externalId IN (:ids)")
     suspend fun findExternalIds(ids: List<String>): List<String>

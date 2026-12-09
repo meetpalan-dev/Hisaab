@@ -92,4 +92,39 @@ class HisaabRepositoryUpiImportTest {
         assertNull(result.accountId)
         assertEquals(0, db.accountDao().getAllOnce().count { it.name == UPI_ACCOUNT_NAME })
     }
+
+    @Test
+    fun theUpiAccountIsCreatedPinned() = runTest {
+        repository.importUpiStatement(first)
+        assertEquals(true, db.accountDao().getAllOnce().single { it.name == UPI_ACCOUNT_NAME }.pinned)
+    }
+
+    @Test
+    fun sharingTheSameAccountAgainRetagsExistingPaymentsWithoutDuplicating() = runTest {
+        // Imported before sources existed: only the provider is known.
+        repository.importUpiStatement(first.map { it.copy(source = "gpay:") })
+        val again = repository.importUpiStatement(first.map { it.copy(source = "gpay:7567740067") })
+        assertEquals(0, again.added)
+        assertEquals(3, again.duplicates)
+        assertEquals(3, again.linked)
+
+        val account = db.accountDao().getAllOnce().single { it.name == UPI_ACCOUNT_NAME }
+        val txns = db.transactionDao().getForAccountOnce(account.id)
+        assertEquals(setOf("gpay:7567740067"), txns.mapNotNull { it.upiSource }.toSet())
+        assertEquals(3, txns.size)
+
+        // A third time changes nothing at all.
+        assertEquals(0, repository.importUpiStatement(first.map { it.copy(source = "gpay:7567740067") }).linked)
+    }
+
+    @Test
+    fun aSecondPhoneNumberSitsNextToTheFirstInTheSameAccount() = runTest {
+        repository.importUpiStatement(first.map { it.copy(source = "gpay:7567740067") })
+        val other = listOf(entry("10", false, "Chai", 3_000L, 5_000L).copy(source = "gpay:9876543210"))
+        val result = repository.importUpiStatement(other)
+        assertEquals(1, result.added)
+        val account = db.accountDao().getAllOnce().single { it.name == UPI_ACCOUNT_NAME }
+        val sources = db.transactionDao().getForAccountOnce(account.id).mapNotNull { it.upiSource }.toSet()
+        assertEquals(setOf("gpay:7567740067", "gpay:9876543210"), sources)
+    }
 }
