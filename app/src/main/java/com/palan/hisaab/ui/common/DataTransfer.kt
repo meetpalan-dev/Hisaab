@@ -29,6 +29,8 @@ import kotlinx.coroutines.launch
  * Whoever calls it must also call [DataTransfer.dialogs] once somewhere in its own composition.
  */
 class DataTransfer(
+    /** One Import for everything: pick a file and the app works out whether it's a backup/account JSON, a Hisaab Excel export, a shared Hisab text file or a Google Pay statement PDF. */
+    val importAny: () -> Unit,
     val importFromText: () -> Unit,
     val importFromExcel: () -> Unit,
     val importFromJson: () -> Unit,
@@ -44,6 +46,7 @@ fun rememberDataTransfer(repository: HisaabRepository, onOpenAccount: (Long) -> 
     var pendingImport by remember { mutableStateOf<ParsedHisab?>(null) }
     var duplicateAccount by remember { mutableStateOf<Account?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    var statementUri by remember { mutableStateOf<android.net.Uri?>(null) }
 
     /** Text and Excel imports both arrive as a [ParsedHisab] and share this: ask before duplicating an existing account's name. */
     fun startImport(parsed: ParsedHisab) {
@@ -88,7 +91,41 @@ fun rememberDataTransfer(repository: HisaabRepository, onOpenAccount: (Long) -> 
         }
     }
 
+    val anyLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val bytes = runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+                if (bytes == null || bytes.isEmpty()) {
+                    message = "Couldn't read that file."
+                    return@launch
+                }
+                // Decide by what's inside, not the file name or type (which phones report inconsistently).
+                fun startsWith(vararg sig: Int) = bytes.size >= sig.size && sig.indices.all { (bytes[it].toInt() and 0xFF) == sig[it] }
+                when {
+                    startsWith('%'.code, 'P'.code, 'D'.code, 'F'.code) -> statementUri = uri
+                    startsWith('P'.code, 'K'.code) -> {
+                        val parsed = runCatching { HisabExcel.parse(XlsxCodec.read(bytes)) }.getOrNull()
+                        if (parsed == null) message = "That Excel file isn't a Hisaab export, so there was nothing to import."
+                        else startImport(parsed)
+                    }
+                    else -> {
+                        val text = String(bytes, Charsets.UTF_8).trimStart('\uFEFF', ' ', '\n', '\r', '\t')
+                        if (text.startsWith("{") || text.startsWith("[")) {
+                            message = runCatching { describe(repository.restoreFromBackupJson(text)) }
+                                .getOrElse { "That file isn't a valid Hisaab backup." }
+                        } else {
+                            val parsed = com.palan.hisaab.util.HisabTextImporter.parse(text)
+                            if (parsed == null) message = "Couldn't recognise that file. Import works with Hisaab backups (JSON), Hisaab Excel exports, shared Hisab text, and Google Pay statement PDFs."
+                            else startImport(parsed)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     return DataTransfer(
+        importAny = { anyLauncher.launch(arrayOf("*/*")) },
         importFromText = { showTextImport = true },
         importFromExcel = { excelLauncher.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "*/*")) },
         importFromJson = { jsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
@@ -135,6 +172,15 @@ fun rememberDataTransfer(repository: HisaabRepository, onOpenAccount: (Long) -> 
                             TextButton(onClick = { pendingImport = null; duplicateAccount = null }) { Text("Cancel") }
                         }
                     }
+                )
+            }
+
+            statementUri?.let { uri ->
+                com.palan.hisaab.ui.importstatement.GpayImportHost(
+                    uri = uri,
+                    repository = repository,
+                    onClose = { statementUri = null },
+                    onOpenAccount = { id -> statementUri = null; onOpenAccount(id) }
                 )
             }
 

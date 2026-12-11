@@ -152,4 +152,29 @@ class HisaabRepositoryMarkersTest {
             db2.close()
         }
     }
+
+    @Test
+    fun sharingSeveralAccounts_exportsOnlyThoseAndRoundTrips() = runTest {
+        val a = repository.createAccount("Alpha", 0L)
+        val b = repository.createAccount("Beta", 0L)
+        val c = repository.createAccount("Gamma", 0L)
+        addTxn(a, TransactionType.SPENT, rupees(10), "a-tea", 1_000L)
+        addTxn(b, TransactionType.RECEIVED, rupees(20), "b-pay", 2_000L)
+        addTxn(c, TransactionType.SPENT, rupees(30), "c-fuel", 3_000L)
+
+        val json = repository.exportAccountsToJson(setOf(a, c))
+        val db2 = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            HisaabRepository(db2).restoreFromBackupJson(json)
+            assertEquals(setOf("Alpha", "Gamma"), db2.accountDao().getAllOnce().map { it.name }.toSet() - "Me")
+        } finally {
+            db2.close()
+        }
+
+        val text = repository.buildAccountsText(setOf(a, b))
+        assertTrue(text.contains("Alpha") && text.contains("a-tea") && text.contains("Beta") && text.contains("b-pay"))
+        assertFalse(text.contains("c-fuel"))
+    }
 }

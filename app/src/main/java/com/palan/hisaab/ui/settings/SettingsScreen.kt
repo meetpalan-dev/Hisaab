@@ -12,6 +12,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.automirrored.filled.CallSplit
+import androidx.compose.material.icons.filled.Receipt
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.OutlinedButton
@@ -63,7 +75,6 @@ fun SettingsScreen(
     val settings by viewModel.settings.collectAsState()
     val transfer = com.palan.hisaab.ui.common.rememberDataTransfer(repository, onOpenAccount)
     var swipeTab by remember { mutableStateOf(SwipeTab.ACTIVE) }
-    var historySplitsTab by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val versionName = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "—"
@@ -81,345 +92,323 @@ fun SettingsScreen(
             )
         }
     ) { padding ->
-        LazyColumn(modifier = Modifier.fillMaxWidth().padding(padding)) {
-            item { SectionHeader("Appearance") }
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().padding(padding),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)
+        ) {
+            // ---------- Appearance ----------
             item {
-                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
-                    Text("Theme", style = MaterialTheme.typography.titleMedium)
-                    androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 6.dp))
-                    Row {
-                        listOf(ThemeMode.LIGHT to "Light", ThemeMode.DARK to "Dark", ThemeMode.SYSTEM to "Follow system").forEach { (mode, label) ->
-                            FilterChip(
-                                selected = settings.themeMode == mode && !settings.useMaterialYou,
-                                onClick = { viewModel.setThemeMode(mode); if (settings.useMaterialYou) viewModel.setUseMaterialYou(false) },
-                                label = { Text(label) },
-                                modifier = Modifier.padding(end = 8.dp)
-                            )
+                SettingsBlock("Appearance", Icons.Filled.Palette) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Text("Theme", style = MaterialTheme.typography.titleMedium)
+                        androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 6.dp))
+                        Row {
+                            listOf(ThemeMode.LIGHT to "Light", ThemeMode.DARK to "Dark", ThemeMode.SYSTEM to "Follow system").forEach { (mode, label) ->
+                                FilterChip(
+                                    selected = settings.themeMode == mode && !settings.useMaterialYou,
+                                    onClick = { viewModel.setThemeMode(mode); if (settings.useMaterialYou) viewModel.setUseMaterialYou(false) },
+                                    label = { Text(label) },
+                                    modifier = Modifier.padding(end = 8.dp)
+                                )
+                            }
                         }
                     }
-                }
-            }
-            item {
-                SettingRow(
-                    title = "Material You",
-                    subtitle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-                        "Match app colors to your wallpaper (Android 12+) — overrides the theme choice above"
-                    else
-                        "Requires Android 12 or newer — not available on this device",
-                    checked = settings.useMaterialYou,
-                    enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
-                    onCheckedChange = viewModel::setUseMaterialYou
-                )
-            }
-            item {
-                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
-                    Text("Accent color", style = MaterialTheme.typography.titleMedium)
-                    androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 6.dp))
-                    Row {
-                        listOf(AccentColor.GOLD to "Gold", AccentColor.BLUE to "Blue", AccentColor.GREEN to "Green", AccentColor.ROSE to "Rose").forEach { (color, label) ->
-                            FilterChip(
-                                selected = settings.accentColor == color,
-                                onClick = { viewModel.setAccentColor(color) },
-                                label = { Text(label) },
-                                modifier = Modifier.padding(end = 8.dp)
-                            )
+                    SettingRow(
+                        title = "Material You",
+                        subtitle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "Use your wallpaper's colours" else "Needs Android 12 or newer",
+                        checked = settings.useMaterialYou,
+                        enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+                        onCheckedChange = viewModel::setUseMaterialYou
+                    )
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Text("Accent colour", style = MaterialTheme.typography.titleMedium)
+                        androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 6.dp))
+                        Row {
+                            listOf(AccentColor.GOLD to "Gold", AccentColor.BLUE to "Blue", AccentColor.GREEN to "Green", AccentColor.ROSE to "Rose").forEach { (color, label) ->
+                                FilterChip(
+                                    selected = settings.accentColor == color,
+                                    onClick = { viewModel.setAccentColor(color) },
+                                    label = { Text(label) },
+                                    modifier = Modifier.padding(end = 8.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            item { HorizontalDivider() }
-            item { SectionHeader("Transaction Display") }
+            // ---------- Home ----------
             item {
-                SettingRow(
-                    title = "Group by month",
-                    subtitle = "Show Active/All/Cleared transaction lists grouped under month headers",
-                    checked = settings.groupByMonth,
-                    onCheckedChange = viewModel::setGroupByMonth
-                )
-            }
-            item {
-                SettingRow(
-                    title = "Show categories",
-                    subtitle = "Show each transaction's category tag in the list",
-                    checked = settings.showCategories,
-                    onCheckedChange = viewModel::setShowCategories
-                )
-            }
-            item {
-                SettingRow(
-                    title = "Newest first",
-                    subtitle = if (settings.sortNewestFirst) "Transactions are sorted newest to oldest" else "Transactions are sorted oldest to newest",
-                    checked = settings.sortNewestFirst,
-                    onCheckedChange = viewModel::setSortNewestFirst
-                )
-            }
-
-            item { HorizontalDivider() }
-            item { SectionHeader("Swipe Gestures") }
-            item {
-                SettingRow(
-                    title = "Enable swipe gestures",
-                    subtitle = "Swipe a transaction row in an account to run an action",
-                    checked = settings.swipeToSettleEnabled,
-                    onCheckedChange = viewModel::setSwipeToSettleEnabled
-                )
-            }
-            item {
-                Text(
-                    "Swipe a row from left to right or from right to left to run the action you assign below. " +
-                        "Active, All and Cleared each have their own pair. Settle and Restore only apply where they make sense " +
-                        "(a cleared transaction can't be settled again), Delete always asks first, and Archive hides a transaction " +
-                        "from the lists without changing your balance.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)
-                )
-            }
-            item {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
-                    SwipeTab.entries.forEachIndexed { index, tab ->
-                        SegmentedButton(
-                            selected = swipeTab == tab,
-                            onClick = { swipeTab = tab },
-                            shape = SegmentedButtonDefaults.itemShape(index = index, count = SwipeTab.entries.size),
-                            enabled = settings.swipeToSettleEnabled
-                        ) { Text(tab.label) }
-                    }
+                SettingsBlock("Home", Icons.Filled.Home) {
+                    SettingRow(
+                        title = "Pin Me to the top",
+                        subtitle = "Keep your personal account first",
+                        checked = settings.pinMeToTop,
+                        onCheckedChange = viewModel::setPinMeToTop
+                    )
+                    SettingRow(
+                        title = "Hide empty accounts",
+                        subtitle = "Hide accounts sitting at ₹0",
+                        checked = settings.hideZeroBalanceAccounts,
+                        onCheckedChange = viewModel::setHideZeroBalanceAccounts
+                    )
                 }
             }
+
+            // ---------- Account ----------
             item {
-                val config = settings.swipeActions[swipeTab] ?: defaultSwipeConfig(swipeTab)
-                Column {
+                SettingsBlock("Account", Icons.Filled.Person) {
+                    OptionRow(
+                        title = "Message button",
+                        subtitle = "",
+                        value = settings.messageApp.label,
+                        options = MessageApp.entries.map { it.label },
+                        onSelect = { index -> viewModel.setMessageApp(MessageApp.entries[index]) }
+                    )
+                }
+            }
+
+            // ---------- Transactions ----------
+            item {
+                SettingsBlock("Transactions", Icons.Filled.Receipt) {
+                    SettingRow(
+                        title = "Group by month",
+                        subtitle = "Month headings in the list",
+                        checked = settings.groupByMonth,
+                        onCheckedChange = viewModel::setGroupByMonth
+                    )
+                    SettingRow(
+                        title = "Show categories",
+                        subtitle = "Category icon and name on each entry",
+                        checked = settings.showCategories,
+                        onCheckedChange = viewModel::setShowCategories
+                    )
+                    SettingRow(
+                        title = "Newest first",
+                        subtitle = if (settings.sortNewestFirst) "Latest entries at the top" else "Oldest entries at the top",
+                        checked = settings.sortNewestFirst,
+                        onCheckedChange = viewModel::setSortNewestFirst
+                    )
+                    SettingRow(
+                        title = "Fill in today's date",
+                        subtitle = "Use today when no date is picked",
+                        checked = settings.autoFillTodayDate,
+                        onCheckedChange = viewModel::setAutoFillTodayDate
+                    )
+                    SubLabel("Swipes")
+                    SettingRow(
+                        title = "Swipe gestures",
+                        subtitle = "Swipe an entry to act on it",
+                        checked = settings.swipeToSettleEnabled,
+                        onCheckedChange = viewModel::setSwipeToSettleEnabled
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        SwipeTab.entries.forEachIndexed { index, tab ->
+                            SegmentedButton(
+                                selected = swipeTab == tab,
+                                onClick = { swipeTab = tab },
+                                shape = SegmentedButtonDefaults.itemShape(index = index, count = SwipeTab.entries.size),
+                                enabled = settings.swipeToSettleEnabled
+                            ) { Text(tab.label) }
+                        }
+                    }
+                    val config = settings.swipeActions[swipeTab] ?: defaultSwipeConfig(swipeTab)
                     SwipeActionRow(
-                        label = "Swipe Left to Right",
+                        label = "Swipe right",
                         value = config.leftToRight,
                         enabled = settings.swipeToSettleEnabled,
                         onChange = { viewModel.setSwipeAction(swipeTab, true, it) }
                     )
                     SwipeActionRow(
-                        label = "Swipe Right to Left",
+                        label = "Swipe left",
                         value = config.rightToLeft,
                         enabled = settings.swipeToSettleEnabled,
                         onChange = { viewModel.setSwipeAction(swipeTab, false, it) }
                     )
+                    SettingRow(
+                        title = "Ask before settling",
+                        subtitle = "Confirm first",
+                        checked = settings.confirmBeforeSettle,
+                        enabled = settings.swipeToSettleEnabled,
+                        onCheckedChange = viewModel::setConfirmBeforeSettle
+                    )
+                    SettingRow(
+                        title = "Undo",
+                        subtitle = "Show Undo after a swipe",
+                        checked = settings.undoEnabled,
+                        enabled = settings.swipeToSettleEnabled,
+                        onCheckedChange = viewModel::setUndoEnabled
+                    )
                 }
             }
+
+            // ---------- Splits ----------
             item {
-                SettingRow(
-                    title = "Confirm before settling",
-                    subtitle = "Ask before marking a transaction as settled",
-                    checked = settings.confirmBeforeSettle,
-                    enabled = settings.swipeToSettleEnabled,
-                    onCheckedChange = viewModel::setConfirmBeforeSettle
-                )
-            }
-            item {
-                SettingRow(
-                    title = "Enable Undo",
-                    subtitle = "Show a brief Undo option after a swipe action (settle, restore, star, pin or archive)",
-                    checked = settings.undoEnabled,
-                    enabled = settings.swipeToSettleEnabled,
-                    onCheckedChange = viewModel::setUndoEnabled
-                )
+                SettingsBlock("Splits", Icons.AutoMirrored.Filled.CallSplit) {
+                    SubLabel("Swipes in the history list")
+                    val splitChoices = com.palan.hisaab.data.SPLIT_SWIPE_OPTIONS
+                    OptionRow(
+                        title = "Swipe right",
+                        subtitle = "",
+                        value = settings.historySwipeSplit.leftToRight.label,
+                        options = splitChoices.map { it.label },
+                        enabled = settings.swipeToSettleEnabled,
+                        onSelect = { viewModel.setHistorySwipe(true, true, splitChoices[it]) }
+                    )
+                    OptionRow(
+                        title = "Swipe left",
+                        subtitle = "",
+                        value = settings.historySwipeSplit.rightToLeft.label,
+                        options = splitChoices.map { it.label },
+                        enabled = settings.swipeToSettleEnabled,
+                        onSelect = { viewModel.setHistorySwipe(true, false, splitChoices[it]) }
+                    )
+                }
             }
 
-            item { HorizontalDivider() }
-            item { SectionHeader("Account List") }
+            // ---------- History ----------
             item {
-                SettingRow(
-                    title = "Hide zero-balance accounts",
-                    subtitle = "Don't show accounts on the home screen whose balance is exactly ₹0",
-                    checked = settings.hideZeroBalanceAccounts,
-                    onCheckedChange = viewModel::setHideZeroBalanceAccounts
-                )
-            }
-            item {
-                SettingRow(
-                    title = "Pin 'Me' (Personal Expenses) to top",
-                    subtitle = "The \"Me\" account always stays pinned at the very top of the home list, above your other pinned accounts, regardless of recent activity",
-                    checked = settings.pinMeToTop,
-                    onCheckedChange = viewModel::setPinMeToTop
-                )
-            }
-            item {
-                SettingRow(
-                    title = "Auto-fill today's date",
-                    subtitle = "When off, a transaction saved without picking a date is stored with no date instead of defaulting to today",
-                    checked = settings.autoFillTodayDate,
-                    onCheckedChange = viewModel::setAutoFillTodayDate
-                )
+                SettingsBlock("History", Icons.Filled.History) {
+                    SubLabel("Swipes in the history list")
+                    val choices = com.palan.hisaab.data.SINGULAR_SWIPE_OPTIONS
+                    OptionRow(
+                        title = "Swipe right",
+                        subtitle = "",
+                        value = settings.historySwipeSingular.leftToRight.label,
+                        options = choices.map { it.label },
+                        enabled = settings.swipeToSettleEnabled,
+                        onSelect = { viewModel.setHistorySwipe(false, true, choices[it]) }
+                    )
+                    OptionRow(
+                        title = "Swipe left",
+                        subtitle = "",
+                        value = settings.historySwipeSingular.rightToLeft.label,
+                        options = choices.map { it.label },
+                        enabled = settings.swipeToSettleEnabled,
+                        onSelect = { viewModel.setHistorySwipe(false, false, choices[it]) }
+                    )
+                }
             }
 
-            item { HorizontalDivider() }
-            item { SectionHeader("History Swipes") }
+            // ---------- Bill photos / AI ----------
             item {
-                Text(
-                    "In Home's History view, drag a row toward the right edge (left to right) or the left edge (right to left). " +
-                        "By default right-swipe edits and left-swipe deletes; Delete always asks first. Transactions and splits each have their own pair. " +
-                        "These follow the \"Enable swipe gestures\" switch above.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)
-                )
-            }
-            item {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
-                    listOf("Transactions" to false, "Splits" to true).forEachIndexed { index, (label, isSplits) ->
-                        SegmentedButton(
-                            selected = historySplitsTab == isSplits,
-                            onClick = { historySplitsTab = isSplits },
-                            shape = SegmentedButtonDefaults.itemShape(index = index, count = 2),
-                            enabled = settings.swipeToSettleEnabled
-                        ) { Text(label) }
+                SettingsBlock("Bill reader (AI)", Icons.Filled.PhotoCamera) {
+                    OptionRow(
+                        title = "Provider",
+                        subtitle = "Off keeps bill photos on your phone",
+                        value = settings.aiProvider.label,
+                        options = com.palan.hisaab.data.AiProvider.entries.map { it.label },
+                        onSelect = { index -> viewModel.setAiProvider(com.palan.hisaab.data.AiProvider.entries[index]) }
+                    )
+                    if (settings.aiProvider != com.palan.hisaab.data.AiProvider.OFF) {
+                        var keyText by remember(settings.aiApiKey) { mutableStateOf(settings.aiApiKey) }
+                        androidx.compose.material3.OutlinedTextField(
+                            value = keyText,
+                            onValueChange = { keyText = it; viewModel.setAiApiKey(it) },
+                            label = { Text("Your API key") },
+                            singleLine = true,
+                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                        var modelText by remember(settings.aiModel) { mutableStateOf(settings.aiModel) }
+                        androidx.compose.material3.OutlinedTextField(
+                            value = modelText,
+                            onValueChange = { modelText = it; viewModel.setAiModel(it) },
+                            label = { Text("Model (blank = ${settings.aiProvider.defaultModel})") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                        SettingRow(
+                            title = "Read photo-only entries",
+                            subtitle = "Fill them in automatically",
+                            checked = settings.aiAutoFill,
+                            onCheckedChange = viewModel::setAiAutoFill
+                        )
+                        Text(
+                            "Bill photos are sent to the provider you choose, using your own key.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                        )
                     }
                 }
             }
+
+            // ---------- Backup ----------
             item {
-                val config = if (historySplitsTab) settings.historySwipeSplit else settings.historySwipeSingular
-                val choices = if (historySplitsTab) com.palan.hisaab.data.SPLIT_SWIPE_OPTIONS else com.palan.hisaab.data.SINGULAR_SWIPE_OPTIONS
-                Column {
-                    OptionRow(
-                        title = "Swipe Left to Right",
-                        subtitle = "",
-                        value = config.leftToRight.label,
-                        options = choices.map { it.label },
-                        onSelect = { viewModel.setHistorySwipe(historySplitsTab, true, choices[it]) }
-                    )
-                    OptionRow(
-                        title = "Swipe Right to Left",
-                        subtitle = "",
-                        value = config.rightToLeft.label,
-                        options = choices.map { it.label },
-                        onSelect = { viewModel.setHistorySwipe(historySplitsTab, false, choices[it]) }
-                    )
+                SettingsBlock("Backup and import", Icons.Filled.Backup) {
+                    ActionRow("Export backup", Icons.Filled.FileUpload, transfer.exportBackup)
+                    ActionRow("Import file", Icons.Filled.FileDownload, transfer.importAny, "Backup, Excel, text or Google Pay PDF")
+                    ActionRow("Import pasted text", Icons.Filled.ContentPaste, transfer.importFromText)
                 }
             }
 
-            item { HorizontalDivider() }
-            item { SectionHeader("AI bill reader (optional)") }
+            // ---------- Help & about ----------
             item {
-                Text(
-                    "Attach a photo of a bill to a transaction and let Claude or ChatGPT read the amount, shop, date and category. " +
-                        "It uses your own API key, which stays on this phone. When you use it, that bill photo is sent to the provider you pick " +
-                        "and your account with them is charged. Results are suggestions — always check them.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)
-                )
-            }
-            item {
-                OptionRow(
-                    title = "Provider",
-                    subtitle = "Off keeps everything on your phone and nothing is ever sent.",
-                    value = settings.aiProvider.label,
-                    options = com.palan.hisaab.data.AiProvider.entries.map { it.label },
-                    onSelect = { index -> viewModel.setAiProvider(com.palan.hisaab.data.AiProvider.entries[index]) }
-                )
-            }
-            if (settings.aiProvider != com.palan.hisaab.data.AiProvider.OFF) {
-                item {
-                    var keyText by remember(settings.aiApiKey) { mutableStateOf(settings.aiApiKey) }
-                    androidx.compose.material3.OutlinedTextField(
-                        value = keyText,
-                        onValueChange = { keyText = it; viewModel.setAiApiKey(it) },
-                        label = { Text("API key") },
-                        singleLine = true,
-                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)
-                    )
-                }
-                item {
-                    var modelText by remember(settings.aiModel) { mutableStateOf(settings.aiModel) }
-                    androidx.compose.material3.OutlinedTextField(
-                        value = modelText,
-                        onValueChange = { modelText = it; viewModel.setAiModel(it) },
-                        label = { Text("Model (blank = ${settings.aiProvider.defaultModel})") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)
-                    )
-                }
-                item {
-                    SettingRow(
-                        title = "Read photo-only entries automatically",
-                        subtitle = "When you save a bill photo without details, fill them in in the background and mark the entry \"Check details\"",
-                        checked = settings.aiAutoFill,
-                        onCheckedChange = viewModel::setAiAutoFill
-                    )
-                }
-            }
-
-            item { HorizontalDivider() }
-            item { SectionHeader("Messaging") }
-            item {
-                OptionRow(
-                    title = "Message button opens",
-                    subtitle = "For accounts with a phone number, the Message button sends the transaction summary via SMS or WhatsApp, already filled in so you only press Send.",
-                    value = settings.messageApp.label,
-                    options = MessageApp.entries.map { it.label },
-                    onSelect = { index -> viewModel.setMessageApp(MessageApp.entries[index]) }
-                )
-            }
-
-            item { HorizontalDivider() }
-            item { SectionHeader("Backup and Data") }
-            item {
-                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-                    androidx.compose.material3.TextButton(onClick = transfer.exportBackup) { Text("Export backup (JSON, all accounts)") }
-                    androidx.compose.material3.TextButton(onClick = transfer.importFromJson) { Text("Import from JSON (backup or single account)") }
-                    androidx.compose.material3.TextButton(onClick = transfer.importFromExcel) { Text("Import from Excel") }
-                    androidx.compose.material3.TextButton(onClick = transfer.importFromText) { Text("Import from text") }
+                SettingsBlock("Help", Icons.Filled.Info) {
+                    ActionRow("How to use Hisaab", Icons.Filled.Info, onOpenGuide)
                     Text(
-                        "Single-account export lives in each account's Share menu. JSON keeps splits and settlements intact; Excel and text carry the transaction lines only.",
+                        "हिसाब • version $versionName",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                     )
                 }
             }
-
-            item { HorizontalDivider() }
-            item { SectionHeader("Help") }
-            item {
-                Column(
-                    modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenGuide).padding(horizontal = 20.dp, vertical = 16.dp)
-                ) {
-                    Text("How to use Hisaab", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "A short walkthrough of accounts, transactions, settling up, splits and shortcuts",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            item { HorizontalDivider() }
-            item { SectionHeader("About") }
-            item {
-                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
-                    Text("हिसाब (Hisaab)", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Version $versionName",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            item { androidx.compose.foundation.layout.Spacer(Modifier.padding(24.dp)) }
+            item { androidx.compose.foundation.layout.Spacer(Modifier.padding(12.dp)) }
         }
     }
 
     transfer.dialogs()
 }
 
+/** One titled card per area of the app (Home, Account, Transactions…), so each setting sits in the block it belongs to. */
 @Composable
-private fun SectionHeader(title: String) {
+private fun SettingsBlock(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    androidx.compose.material3.Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+    ) {
+        Column(modifier = Modifier.padding(vertical = 8.dp)) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 10.dp))
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+            }
+            content()
+        }
+    }
+}
+
+/** A small heading for a group of settings inside a block. */
+@Composable
+private fun SubLabel(text: String) {
+    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
     Text(
-        title,
+        text,
         style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp)
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
     )
+}
+
+/** A tappable row with an icon: export, import, help. */
+@Composable
+private fun ActionRow(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit, subtitle: String = "") {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 14.dp))
+        Column {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
 
 @Composable
@@ -431,30 +420,26 @@ private fun SettingRow(
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }
 }
 
-/** One "Swipe Left to Right" / "Swipe Right to Left" selector: the current action on a button that opens a menu of every action. */
+/** A "Swipe right" / "Swipe left" selector: the current action on a button that opens a menu of every action. */
 @Composable
 private fun SwipeActionRow(label: String, value: SwipeAction, enabled: Boolean, onChange: (SwipeAction) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         Box {
             OutlinedButton(onClick = { expanded = true }, enabled = enabled) { Text(value.label) }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -472,15 +457,18 @@ private fun SwipeActionRow(label: String, value: SwipeAction, enabled: Boolean, 
     }
 }
 
-/** A titled row whose current value opens a small menu of options — used for "Message button opens". */
+/** A titled row whose current value opens a small menu of options. */
 @Composable
-private fun OptionRow(title: String, subtitle: String, value: String, options: List<String>, onSelect: (Int) -> Unit) {
+private fun OptionRow(title: String, subtitle: String, value: String, options: List<String>, enabled: Boolean = true, onSelect: (Int) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge)
+                if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Box {
-                OutlinedButton(onClick = { expanded = true }) { Text(value) }
+                OutlinedButton(onClick = { expanded = true }, enabled = enabled) { Text(value) }
                 DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                     options.forEachIndexed { index, label ->
                         DropdownMenuItem(text = { Text(label) }, onClick = { expanded = false; onSelect(index) })
@@ -488,6 +476,5 @@ private fun OptionRow(title: String, subtitle: String, value: String, options: L
                 }
             }
         }
-        if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

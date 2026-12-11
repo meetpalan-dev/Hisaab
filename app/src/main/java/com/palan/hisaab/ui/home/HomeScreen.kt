@@ -79,6 +79,12 @@ import com.palan.hisaab.data.dao.TransactionWithAccount
 import com.palan.hisaab.data.entity.TransactionType
 import com.palan.hisaab.ui.split.SplitHistoryCard
 import com.palan.hisaab.ui.common.MeAvatar
+import kotlinx.coroutines.launch
+import androidx.compose.material.icons.filled.DataObject
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Edit
 import com.palan.hisaab.ui.common.SwipeReveal
@@ -139,10 +145,40 @@ fun HomeScreen(
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(setOf<Long>()) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showShareMenu by remember { mutableStateOf(false) }
 
     fun exitSelectionMode() {
         selectionMode = false
         selectedIds = emptySet()
+    }
+
+    // Everything selected except "Me", which can never be deleted.
+    val deletableIds = summaries
+        .filter { it.account.id in selectedIds && !it.account.name.equals("Me", ignoreCase = true) }
+        .map { it.account.id }
+        .toSet()
+
+    /** Shares the selected accounts: as readable text, or as an importable JSON file (opens in Hisaab via Import). */
+    val shareScope = androidx.compose.runtime.rememberCoroutineScope()
+    val shareContext = androidx.compose.ui.platform.LocalContext.current
+    fun shareSelectedAccounts(asJson: Boolean) {
+        val ids = selectedIds
+        shareScope.launch {
+            val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+            if (asJson) {
+                val json = repository.exportAccountsToJson(ids)
+                val file = java.io.File(java.io.File(shareContext.cacheDir, "shared").apply { mkdirs() }, "hisaab_accounts.json")
+                file.writeText(json)
+                val uri = androidx.core.content.FileProvider.getUriForFile(shareContext, "com.palan.hisaab.fileprovider", file)
+                send.type = "application/json"
+                send.putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                send.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } else {
+                send.type = "text/plain"
+                send.putExtra(android.content.Intent.EXTRA_TEXT, repository.buildAccountsText(ids))
+            }
+            shareContext.startActivity(android.content.Intent.createChooser(send, "Share accounts"))
+        }
     }
 
     BackHandler(enabled = historyMode) { viewModel.toggleHistoryMode() }
@@ -152,6 +188,7 @@ fun HomeScreen(
     androidx.compose.runtime.LaunchedEffect(Unit) {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             com.palan.hisaab.util.BillPhotos.sweepOrphans(sweepContext, repository.getAllPhotoPaths().toSet())
+            com.palan.hisaab.util.AccountPhotos.sweepOrphans(sweepContext, repository.getAllAccountPhotoPaths().toSet())
         }
     }
 
@@ -203,18 +240,42 @@ fun HomeScreen(
                 },
                 actions = {
                     if (selectionMode) {
-                        val selectedSummaries = summaries.filter { it.account.id in selectedIds }
-                        val allSelectedPinned = selectedSummaries.isNotEmpty() && selectedSummaries.all { it.account.pinned }
+                        // "Me" can be shared with the rest, but it can't be deleted and is pinned by its own setting, so pin/delete skip it.
+                        val actionable = summaries.filter { it.account.id in selectedIds && !it.account.name.equals("Me", ignoreCase = true) }
+                        val allSelectedPinned = actionable.isNotEmpty() && actionable.all { it.account.pinned }
+                        val allSelected = summaries.isNotEmpty() && summaries.all { it.account.id in selectedIds }
+                        IconButton(onClick = {
+                            selectedIds = if (allSelected) emptySet() else summaries.map { it.account.id }.toSet()
+                        }) {
+                            Icon(Icons.Filled.SelectAll, contentDescription = if (allSelected) "Select none" else "Select all")
+                        }
+                        Box {
+                            IconButton(onClick = { showShareMenu = true }, enabled = selectedIds.isNotEmpty()) {
+                                Icon(Icons.Filled.Share, contentDescription = "Share selected")
+                            }
+                            DropdownMenu(expanded = showShareMenu, onDismissRequest = { showShareMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Share as Text") },
+                                    leadingIcon = { Icon(Icons.Filled.Description, contentDescription = null) },
+                                    onClick = { showShareMenu = false; shareSelectedAccounts(asJson = false) }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Share as JSON") },
+                                    leadingIcon = { Icon(Icons.Filled.DataObject, contentDescription = null) },
+                                    onClick = { showShareMenu = false; shareSelectedAccounts(asJson = true) }
+                                )
+                            }
+                        }
                         IconButton(
-                            onClick = { viewModel.setAccountsPinned(selectedIds, !allSelectedPinned) { exitSelectionMode() } },
-                            enabled = selectedIds.isNotEmpty()
+                            onClick = { viewModel.setAccountsPinned(actionable.map { it.account.id }.toSet(), !allSelectedPinned) { exitSelectionMode() } },
+                            enabled = actionable.isNotEmpty()
                         ) {
                             Icon(
                                 if (allSelectedPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
                                 contentDescription = if (allSelectedPinned) "Unpin selected" else "Pin selected"
                             )
                         }
-                        IconButton(onClick = { showDeleteConfirm = true }, enabled = selectedIds.isNotEmpty()) {
+                        IconButton(onClick = { showDeleteConfirm = true }, enabled = deletableIds.isNotEmpty()) {
                             Icon(Icons.Filled.Delete, contentDescription = "Delete selected")
                         }
                     } else {
@@ -225,27 +286,19 @@ fun HomeScreen(
                             if (!historyMode) {
                                 DropdownMenuItem(
                                     text = { Text("New Account") },
+                                    leadingIcon = { Icon(Icons.Filled.PersonAdd, contentDescription = null) },
                                     onClick = { showMenu = false; showCreateDialog = true }
                                 )
-                                DropdownMenuItem(
-                                    text = { Text("Select Accounts") },
-                                    onClick = { showMenu = false; selectionMode = true }
-                                )
                             }
+                            // One Import for everything — the app works out from the file itself what it is.
                             DropdownMenuItem(
-                                text = { Text("Import from Text") },
-                                onClick = { showMenu = false; transfer.importFromText() }
+                                text = { Text("Import") },
+                                leadingIcon = { Icon(Icons.Filled.FileDownload, contentDescription = null) },
+                                onClick = { showMenu = false; transfer.importAny() }
                             )
                             DropdownMenuItem(
-                                text = { Text("Import from Excel") },
-                                onClick = { showMenu = false; transfer.importFromExcel() }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Import from JSON") },
-                                onClick = { showMenu = false; transfer.importFromJson() }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Export Backup (JSON)") },
+                                text = { Text("Export Backup") },
+                                leadingIcon = { Icon(Icons.Filled.FileUpload, contentDescription = null) },
                                 onClick = { showMenu = false; transfer.exportBackup() }
                             )
                         }
@@ -396,16 +449,14 @@ fun HomeScreen(
                             showPinned = summary.account.pinned || (isMe && settings.pinMeToTop),
                             onClick = {
                                 if (selectionMode) {
-                                    if (!isMe) {
-                                        selectedIds = if (summary.account.id in selectedIds) selectedIds - summary.account.id
-                                            else selectedIds + summary.account.id
-                                    }
+                                    selectedIds = if (summary.account.id in selectedIds) selectedIds - summary.account.id
+                                        else selectedIds + summary.account.id
                                 } else {
                                     onOpenAccount(summary.account.id)
                                 }
                             },
                             onLongClick = {
-                                if (!selectionMode && !isMe) {
+                                if (!selectionMode) {
                                     selectionMode = true
                                     selectedIds = setOf(summary.account.id)
                                 }
@@ -513,6 +564,7 @@ fun HomeScreen(
         var accountQuery by remember { mutableStateOf("") }
         var selectedAccountId by remember { mutableStateOf<Long?>(null) }
         var pickedPhone by remember { mutableStateOf<String?>(null) }
+        var pickedPhoto by remember { mutableStateOf<String?>(null) }
         // A contact fills the account box: an existing account of that name/number is chosen,
         // otherwise it becomes the new account's name and number.
         val pickContact = com.palan.hisaab.ui.common.rememberContactPicker { contact ->
@@ -522,6 +574,8 @@ fun HomeScreen(
             accountQuery = match?.name ?: contact.name
             selectedAccountId = match?.id
             pickedPhone = if (match == null) contact.phone.ifBlank { null } else null
+            // A contact's photo goes onto the account only if it is created new here.
+            pickedPhoto = if (match == null) contact.photoName else null
         }
         com.palan.hisaab.ui.addtransaction.AddEditTransactionDialog(
             existing = null,
@@ -537,11 +591,13 @@ fun HomeScreen(
                         // Editing the text un-selects, unless it still names the chosen account.
                         if (accounts.firstOrNull { it.id == selectedAccountId }?.name != text) selectedAccountId = null
                         pickedPhone = null
+                        pickedPhoto = null
                     },
                     onSelect = { account ->
                         accountQuery = account.name
                         selectedAccountId = account.id
                         pickedPhone = null
+                        pickedPhoto = null
                     },
                     onPickContact = pickContact
                 )
@@ -555,6 +611,7 @@ fun HomeScreen(
                     accountName = accountQuery,
                     existingAccountId = selectedAccountId,
                     phone = pickedPhone,
+                    newAccountPhoto = pickedPhoto,
                     type = type,
                     amountMinor = amountMinor,
                     description = description,
@@ -578,8 +635,8 @@ fun HomeScreen(
     if (showCreateDialog) {
         CreateAccountDialog(
             onDismiss = { showCreateDialog = false },
-            onCreate = { name, startingBalance, phoneNumber ->
-                viewModel.createAccount(name, startingBalance, phoneNumber) { newId ->
+            onCreate = { name, startingBalance, phoneNumber, photoPath ->
+                viewModel.createAccount(name, startingBalance, phoneNumber, photoPath) { newId ->
                     showCreateDialog = false
                     onOpenAccount(newId)
                 }
@@ -590,10 +647,10 @@ fun HomeScreen(
     transfer.dialogs()
 
     if (showDeleteConfirm) {
-        val toDelete = summaries.filter { it.account.id in selectedIds }
+        val toDelete = summaries.filter { it.account.id in deletableIds }
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Delete ${selectedIds.size} account${if (selectedIds.size == 1) "" else "s"}?") },
+            title = { Text("Delete ${deletableIds.size} account${if (deletableIds.size == 1) "" else "s"}?") },
             text = {
                 Column {
                     Text("This permanently deletes all transaction history for:")
@@ -605,7 +662,7 @@ fun HomeScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    viewModel.deleteAccounts(selectedIds) {
+                    viewModel.deleteAccounts(deletableIds) {
                         showDeleteConfirm = false
                         exitSelectionMode()
                     }
@@ -645,16 +702,10 @@ private fun AccountCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (selectionMode) {
-                if (protectedFromDeletion) {
-                    androidx.compose.foundation.layout.Spacer(Modifier.width(20.dp))
-                } else {
-                    Checkbox(checked = selected, onCheckedChange = { onClick() })
-                }
+                Checkbox(checked = selected, onCheckedChange = { onClick() })
                 androidx.compose.foundation.layout.Spacer(Modifier.width(4.dp))
             }
-            if (summary.account.name.equals("Me", ignoreCase = true)) MeAvatar()
-            else if (isUpi) com.palan.hisaab.ui.common.UpiAvatar()
-            else InitialsAvatar(name = summary.account.name)
+            com.palan.hisaab.ui.common.AccountAvatar(summary.account.name, summary.account.photoPath)
             androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

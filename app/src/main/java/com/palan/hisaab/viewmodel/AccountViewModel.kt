@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 data class AccountUiState(
     val accountName: String = "",
     val phoneNumber: String? = null,
+    val accountPhoto: String? = null,
     val initialBalance: Long = 0,
     val received: Long = 0,
     val spent: Long = 0,
@@ -90,6 +91,7 @@ class AccountViewModel(
         AccountUiState(
             accountName = summary.account.name,
             phoneNumber = summary.account.phoneNumber,
+            accountPhoto = summary.account.photoPath,
             initialBalance = summary.initialBalance,
             received = summary.received,
             spent = summary.spent,
@@ -183,6 +185,11 @@ class AccountViewModel(
 
     fun setInitialBalance(amountMinor: Long, date: Long) {
         viewModelScope.launch { repository.setInitialBalance(accountId, amountMinor, date) }
+    }
+
+    /** Sets or clears (null) the account's photo. */
+    fun setPhoto(photoPath: String?) {
+        viewModelScope.launch { repository.setAccountPhoto(accountId, photoPath) }
     }
 
     fun updateDetails(newName: String, phoneNumber: String?) {

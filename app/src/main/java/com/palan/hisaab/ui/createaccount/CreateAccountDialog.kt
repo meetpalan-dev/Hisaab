@@ -25,14 +25,20 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun CreateAccountDialog(
     onDismiss: () -> Unit,
-    onCreate: (name: String, startingBalance: String, phoneNumber: String) -> Unit
+    onCreate: (name: String, startingBalance: String, phoneNumber: String, photoPath: String?) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var phoneNumber by remember { mutableStateOf("") }
-    // Fills name and phone from a chosen contact; both stay editable afterwards.
+    var photo by remember { mutableStateOf<String?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // Fills name, phone and (if the contact has one) photo from a chosen contact; all stay editable afterwards.
     val pickContact = rememberContactPicker { contact ->
         name = contact.name
         phoneNumber = contact.phone
+        if (contact.photoName != null) {
+            if (photo != null && photo != contact.photoName) com.palan.hisaab.util.AccountPhotos.delete(context, photo)
+            photo = contact.photoName
+        }
     }
 
     AlertDialog(
@@ -40,6 +46,15 @@ fun CreateAccountDialog(
         title = { Text("New Account") },
         text = {
             Column {
+                com.palan.hisaab.ui.common.AccountPhotoEditor(
+                    name = name,
+                    photoPath = photo,
+                    onChange = { new ->
+                        if (photo != null && photo != new) com.palan.hisaab.util.AccountPhotos.delete(context, photo)
+                        photo = new
+                    },
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
                 OutlinedButton(
                     onClick = pickContact,
                     modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
@@ -68,12 +83,12 @@ fun CreateAccountDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { if (name.isNotBlank()) onCreate(name, "", phoneNumber) },
+                onClick = { if (name.isNotBlank()) onCreate(name, "", phoneNumber, photo) },
                 enabled = name.isNotBlank()
             ) { Text("Create") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = { com.palan.hisaab.util.AccountPhotos.delete(context, photo); onDismiss() }) { Text("Cancel") }
         }
     )
 }

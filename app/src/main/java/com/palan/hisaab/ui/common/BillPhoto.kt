@@ -53,7 +53,12 @@ class BillPhotoActions(val takePhoto: () -> Unit, val pickFromGallery: () -> Uni
  * folder before [onStored] is called.
  */
 @Composable
-fun rememberBillPhotoPicker(onStored: (String) -> Unit): BillPhotoActions {
+fun rememberBillPhotoPicker(
+    // Where the picked image is stored; bill photos by default, account photos pass their own.
+    importFile: (android.content.Context, File) -> String? = BillPhotos::importFromFile,
+    importUri: (android.content.Context, Uri) -> String? = BillPhotos::importFromUri,
+    onStored: (String) -> Unit
+): BillPhotoActions {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val latest by rememberUpdatedState(onStored)
@@ -64,7 +69,7 @@ fun rememberBillPhotoPicker(onStored: (String) -> Unit): BillPhotoActions {
         pendingFile.value = null
         if (ok && file != null) {
             scope.launch {
-                val name = withContext(Dispatchers.IO) { BillPhotos.importFromFile(context, file).also { file.delete() } }
+                val name = withContext(Dispatchers.IO) { importFile(context, file).also { file.delete() } }
                 if (name != null) latest(name)
             }
         } else file?.delete()
@@ -72,7 +77,7 @@ fun rememberBillPhotoPicker(onStored: (String) -> Unit): BillPhotoActions {
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
         if (uri != null) {
             scope.launch {
-                val name = withContext(Dispatchers.IO) { BillPhotos.importFromUri(context, uri) }
+                val name = withContext(Dispatchers.IO) { importUri(context, uri) }
                 if (name != null) latest(name)
             }
         }

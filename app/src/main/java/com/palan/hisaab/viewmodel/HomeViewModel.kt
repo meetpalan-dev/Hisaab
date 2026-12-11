@@ -84,10 +84,10 @@ class HomeViewModel(private val repository: HisaabRepository) : ViewModel() {
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    fun createAccount(name: String, startingBalanceRupees: String, phoneNumber: String = "", onCreated: (Long) -> Unit) {
+    fun createAccount(name: String, startingBalanceRupees: String, phoneNumber: String = "", photoPath: String? = null, onCreated: (Long) -> Unit) {
         viewModelScope.launch {
             val minor = Money.rupeeStringToMinor(startingBalanceRupees)
-            val id = repository.createAccount(name, minor, phoneNumber)
+            val id = repository.createAccount(name, minor, phoneNumber, photoPath)
             onCreated(id)
         }
     }
@@ -133,6 +133,7 @@ class HomeViewModel(private val repository: HisaabRepository) : ViewModel() {
         accountName: String,
         existingAccountId: Long?,
         phone: String?,
+        newAccountPhoto: String? = null,
         type: TransactionType,
         amountMinor: Long,
         description: String,
@@ -148,7 +149,7 @@ class HomeViewModel(private val repository: HisaabRepository) : ViewModel() {
             val name = accountName.trim()
             val accountId = existingAccountId
                 ?: repository.getAllAccountsOnce().firstOrNull { it.name.equals(name, ignoreCase = true) }?.id
-                ?: repository.createAccount(name, 0L, phone)
+                ?: repository.createAccount(name, 0L, phone, newAccountPhoto)
             val newId = repository.addTransaction(
                 Transaction(
                     accountId = accountId,

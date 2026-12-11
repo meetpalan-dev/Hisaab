@@ -35,6 +35,12 @@ interface AccountDao {
     @Query("SELECT * FROM accounts WHERE name LIKE '%' || :query || '%' OR phoneNumber LIKE '%' || :query || '%' ORDER BY name COLLATE NOCASE ASC")
     fun searchByName(query: String): Flow<List<Account>>
 
+    @Query("UPDATE accounts SET photoPath = :photo WHERE id = :id")
+    suspend fun setPhoto(id: Long, photo: String?)
+
+    @Query("SELECT photoPath FROM accounts WHERE photoPath IS NOT NULL")
+    suspend fun getAllPhotoPaths(): List<String>
+
     @Query("UPDATE accounts SET pinned = :pinned WHERE id IN (:ids)")
     suspend fun setPinned(ids: List<Long>, pinned: Boolean)
 

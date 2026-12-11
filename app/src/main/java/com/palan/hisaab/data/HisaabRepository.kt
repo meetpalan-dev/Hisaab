@@ -109,8 +109,8 @@ class HisaabRepository(private val db: AppDatabase) {
         val loanTaken: Long
     )
 
-    suspend fun createAccount(name: String, startingBalanceMinor: Long, phoneNumber: String? = null): Long {
-        val id = accountDao.insert(Account(name = name.trim(), phoneNumber = phoneNumber?.trim()?.ifBlank { null }))
+    suspend fun createAccount(name: String, startingBalanceMinor: Long, phoneNumber: String? = null, photoPath: String? = null): Long {
+        val id = accountDao.insert(Account(name = name.trim(), phoneNumber = phoneNumber?.trim()?.ifBlank { null }, photoPath = photoPath))
         if (startingBalanceMinor != 0L) {
             transactionDao.insert(
                 Transaction(
@@ -445,6 +445,41 @@ class HisaabRepository(private val db: AppDatabase) {
     suspend fun updateAccountDetails(account: Account, newName: String, phoneNumber: String?) {
         val current = accountDao.getById(account.id) ?: account
         accountDao.update(current.copy(name = newName.trim(), phoneNumber = phoneNumber?.trim()?.ifBlank { null }))
+    }
+
+    suspend fun setAccountPhoto(accountId: Long, photoPath: String?) = accountDao.setPhoto(accountId, photoPath)
+
+    suspend fun getAllAccountPhotoPaths(): List<String> = accountDao.getAllPhotoPaths()
+
+    /** Several chosen accounts as one importable JSON — same format as the full backup, scoped to [accountIds]. */
+    suspend fun exportAccountsToJson(accountIds: Set<Long>): String =
+        buildBackupJson(accountIds = accountIds, onlyTransactionIds = null)
+
+    /**
+     * A readable summary of several accounts for sharing as plain text: per account its balance,
+     * Received/Spent totals and every transaction, newest first. Accounts that are payment
+     * histories (UPI) list their payments without a balance.
+     */
+    suspend fun buildAccountsText(accountIds: Set<Long>): String {
+        val sb = StringBuilder()
+        val fmt = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.getDefault())
+        accountDao.getAllOnce().filter { it.id in accountIds }.forEach { account ->
+            val txns = transactionDao.getForAccountOnce(account.id)
+                .filter { it.type != TransactionType.INITIAL_BALANCE }
+                .sortedWith(compareByDescending<Transaction> { it.date ?: 0L }.thenByDescending { it.id })
+            val isUpi = account.name.equals(UPI_ACCOUNT_NAME, ignoreCase = true)
+            sb.appendLine(account.name)
+            if (!isUpi) sb.appendLine("Balance: ${com.palan.hisaab.util.Money.format(observeAccountSummary(account).first().balance)}")
+            sb.appendLine()
+            txns.forEach { t ->
+                val date = t.date?.let { fmt.format(java.util.Date(it)) } ?: "No date"
+                sb.appendLine("$date - ${t.description} - ${com.palan.hisaab.util.Money.formatSigned(t.amountMinor, t.type, t.isLoan)}")
+            }
+            sb.appendLine()
+            sb.appendLine("—")
+            sb.appendLine()
+        }
+        return sb.toString().trimEnd()
     }
 
     /** Pins or unpins several accounts at once (Home selection mode). */

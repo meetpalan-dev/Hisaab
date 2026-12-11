@@ -395,11 +395,16 @@ fun AccountScreen(
                     }
                     else if (isMeAccount) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            MeAvatar(size = 32.dp)
+                            com.palan.hisaab.ui.common.AccountAvatar("Me", state.accountPhoto, size = 32.dp)
                             Column(modifier = Modifier.padding(start = 10.dp)) {
                                 Text("Me", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
                                 Text("Personal hisab", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
+                        }
+                    } else if (state.accountPhoto != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            com.palan.hisaab.ui.common.AccountAvatar(state.accountName, state.accountPhoto, size = 32.dp)
+                            Text(state.accountName.ifBlank { "…" }, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp))
                         }
                     } else Text(state.accountName.ifBlank { "…" }, fontWeight = FontWeight.SemiBold)
                 },
@@ -836,9 +841,14 @@ fun AccountScreen(
         EditAccountDialog(
             currentName = state.accountName,
             currentPhone = state.phoneNumber,
+            currentPhoto = state.accountPhoto,
             onDismiss = { showEditAccountDialog = false },
-            onSave = { name, phone ->
+            onSave = { name, phone, photo ->
                 viewModel.updateDetails(name, phone)
+                if (photo != state.accountPhoto) {
+                    viewModel.setPhoto(photo)
+                    com.palan.hisaab.util.AccountPhotos.delete(context, state.accountPhoto)
+                }
                 showEditAccountDialog = false
             },
             onDeleteAccount = {
