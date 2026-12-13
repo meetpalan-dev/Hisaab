@@ -1,5 +1,6 @@
 package com.palan.hisaab.ui.split
 
+import com.palan.hisaab.ui.common.ThemedAlertDialog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -162,7 +163,7 @@ fun SplitDetailsScreen(
                 } else {
                     settlementHistory.forEach { (name, txn, amount) ->
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("${Date(txn.date ?: 0L).toDisplayString()} — $name", style = MaterialTheme.typography.bodySmall)
+                            Text("${Date(txn.date ?: 0L).toDisplayString()} · $name", style = MaterialTheme.typography.bodySmall)
                             Text(Money.format(amount), style = MaterialTheme.typography.bodySmall, color = GreenReceived)
                         }
                     }
@@ -186,14 +187,14 @@ fun SplitDetailsScreen(
 
     if (showEditSheet) {
         var text by remember { mutableStateOf(status?.record?.description ?: "") }
-        AlertDialog(
+        ThemedAlertDialog(
             onDismissRequest = { showEditSheet = false },
             title = { Text("Edit Split") },
             text = {
                 Column {
                     OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("Description") })
                     Text(
-                        "Amounts, participants, and who paid can't be changed here — settlements already recorded against the original shares would no longer add up.",
+                        "Amounts, people and who paid can't be changed here, because settlements already recorded would stop adding up.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 8.dp)
@@ -214,13 +215,12 @@ fun SplitDetailsScreen(
     }
 
     if (showDeleteConfirm) {
-        AlertDialog(
+        ThemedAlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
             title = { Text("Delete this split?") },
             text = {
                 Text(
-                    "This removes the split and every entry it created — the payer's total and each person's share, " +
-                        "plus any repayments recorded only for those shares. Balances will be recalculated. This can't be undone."
+                    "This deletes the split and everything it created: the payer's total, each person's share, and any repayments made only for those shares. Balances are recalculated. This can't be undone."
                 )
             },
             confirmButton = {
@@ -266,9 +266,9 @@ private fun ParticipantLine(p: SplitParticipantStatus) {
             p.name + when {
                 p.isPayer -> " (own share)"
                 !p.recorded -> " (not tracked)"
-                p.settled -> " — Settled"
-                p.recoveredMinor > 0L -> " — ${Money.format(p.remainingMinor)} remaining"
-                else -> " — Unsettled"
+                p.settled -> " (settled)"
+                p.recoveredMinor > 0L -> " (${Money.format(p.remainingMinor)} left)"
+                else -> " (unsettled)"
             },
             style = MaterialTheme.typography.bodyMedium,
             color = when {

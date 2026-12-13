@@ -57,7 +57,7 @@ object AiBillReader {
             val text = when (settings.aiProvider) {
                 AiProvider.CLAUDE -> callClaude(settings.aiApiKey, model, image)
                 AiProvider.OPENAI -> callOpenAi(settings.aiApiKey, model, image)
-                AiProvider.OFF -> error("AI bill reader is switched off in Settings")
+                AiProvider.OFF -> error("Bill reader is switched off in Settings")
             }
             parseBillJson(text) ?: error("The reply didn't contain readable bill details")
         }
@@ -75,7 +75,7 @@ object AiBillReader {
             read(appContext, settings, photo)
                 .onSuccess { d ->
                     val applied = repository.applyAiBillDetails(transactionId, d.type, d.amountMinor, d.description, d.dateMillis, d.category)
-                    toast(appContext, if (applied) "Bill read — please check the details" else "Couldn't find an amount on that bill")
+                    toast(appContext, if (applied) "Bill read. Please check the details." else "Couldn't find an amount on that bill")
                 }
                 .onFailure { toast(appContext, "Couldn't read the bill: ${it.message ?: "unknown error"}") }
         }

@@ -49,64 +49,65 @@ private val GUIDE_PAGES = listOf(
     GuidePage(
         Icons.Filled.Groups, "One hisab per person",
         listOf(
-            "Every person or business gets their own account — Rudra, Anjar Fashion, Cash… Each keeps its own transactions and balance, so you can run many hisabs at once.",
-            "\"Me\" is your personal hisab for your own spending and income. It's always there and can't be deleted.",
-            "Tap New Transaction on the home screen: choose an existing account, or just type a new name and it's created with the entry. You can pick a contact for the name and number. Give any account a photo by tapping its picture in New/Edit Account; a contact's photo comes along when the phone allows it. (To create an account with a starting balance, use ⋮ → New Account.)"
+            "Every person or business gets their own account, like Rudra, Anjar Fashion or Cash. Each has its own entries and balance.",
+            "Me is your personal hisab for your own spending and income. It's always there and can't be deleted.",
+            "Tap New Transaction on Home and pick an account, or type a new name to create one on the spot. You can pick a contact too, and their photo comes along. For a starting balance, use New Account in the menu."
         )
     ),
     GuidePage(
-        Icons.Filled.Receipt, "Record Received and Spent",
+        Icons.Filled.Receipt, "Add Received and Spent",
         listOf(
-            "Open an account and tap + . Choose Received (money or value that came to you) or Spent (what went out), then add the amount and a description.",
-            "Optional: a date and a category. Categories have their own colour and icon so you can spot them at a glance.",
-            "Got a bill in your hand? Attach a photo and save it with no details — the entry shows \"Details pending\" and you fill it in later. If you've connected Claude or ChatGPT in Settings, it can read the bill for you.",
-            "Tap any entry to edit it. In the same window you can star it, pin it to the top, archive it or delete it. You can star and pin a new entry before saving, too."
+            "Open an account and tap +. Choose Received or Spent, then fill in the amount and what it was for.",
+            "A date and a category are optional. Each category has its own colour and icon.",
+            "Have a bill? Snap it and save with no details. It shows as Details pending until you fill it in. If you set up the bill reader in Settings, it can fill in the amount, shop and date for you to check.",
+            "Tap any entry to edit it. You can star it, pin it to the top, archive it or delete it from there."
         )
     ),
     GuidePage(
         Icons.Filled.DoneAll, "Settling up",
         listOf(
-            "Active shows what's still outstanding; Cleared shows what's settled. The small history button beside them shows everything.",
-            "Mark as Settled (in an entry's edit window) clears a single item. Restore brings it back to Active."
+            "Active is what's still open. Cleared is what's done. The small button next to them shows everything.",
+            "Mark an entry as settled from its edit window. Restore puts it back in Active."
         )
     ),
     GuidePage(
         Icons.Filled.SwapHoriz, "Swipe gestures",
         listOf(
-            "Inside an account, drag an entry sideways. Left to right means dragging it toward the right edge; right to left means toward the left edge. A coloured label shows what will happen — let go past the halfway point and it runs.",
-            "Out of the box: in Active, left to right settles the entry. In Cleared, right to left restores it. All has no swipes until you assign some.",
-            "You can change both directions separately for Active, All and Cleared in Settings → Transactions → Swipes. The choices are Settle, Restore, Star, Pin, Archive and Delete (Delete always asks first).",
-            "After a swipe, Undo appears for a moment. Settle and Restore only apply where they make sense — a cleared entry can't be settled again. Archive just hides an entry from the lists; it still counts in the balance and is under ⋮ → Archived transactions."
+            "Drag an entry to the right or to the left. A coloured label shows what will happen, and it runs when you let go past halfway.",
+            "To start with, swiping right in Active settles an entry, and swiping left in Cleared restores it.",
+            "Change both directions for Active, All and Cleared in Settings, under Transactions. You can pick Settle, Restore, Star, Pin, Archive or Delete. Delete always asks first.",
+            "Undo shows up briefly after a swipe. Archive hides an entry from the lists but keeps it in the balance. Find it under Archived in the menu."
         )
     ),
     GuidePage(
         Icons.AutoMirrored.Filled.CallSplit, "Split an expense",
         listOf(
-            "Tap Split Expense, enter the total, pick who paid and who shared — typed names, existing accounts or phone contacts. Split evenly, by amount, by percent or by shares.",
-            "If you paid, the split tracks who still owes you (\"2 of 4 settled\"). If someone else paid, it simply shows whether you've paid them back.",
-            "Open a split from the History button on Home to see details, share a summary, edit it, or delete it."
+            "Tap Split Expense, enter the total, say who paid and who shared. Split evenly, by amount, by percent or by shares.",
+            "If you paid, it shows how many people have paid you back. If someone else paid, it shows whether you've paid them.",
+            "Open the History button on Home to see all splits, share one, edit it or delete it."
         )
     ),
     GuidePage(
-        Icons.Filled.TouchApp, "Shortcuts worth knowing",
+        Icons.Filled.TouchApp, "Handy shortcuts",
         listOf(
-            "Long-press an account on Home, or a transaction inside an account, to select several: pin, delete, or share just those. Tap a date heading to select that whole day or month.",
-            "The star at the top of an account shows your starred entries. The history button on Home lists every transaction or split across all accounts, newest first. There, swipe a row right to edit it and left to delete it — you can change both in Settings → History and Splits.",
-            "The message button sends an account's summary by SMS or WhatsApp, already filled in. Share also gives you text, PDF, image, Excel or JSON.",
-            "Swipe actions are yours to change in Settings → Transactions, separately for Active, All and Cleared."
+            "Long-press an account on Home, or an entry inside an account, to select several. Then pin, delete, share or select all. While selecting, tap a date heading to pick that whole group.",
+            "The star at the top of an account shows only starred entries.",
+            "The History button on Home lists every entry or split across all accounts, newest first. Swipe right to edit and left to delete. Change these in Settings, under History and Splits.",
+            "The message button sends an account's summary by SMS or WhatsApp. Share also gives you text, PDF, image, Excel or JSON."
         )
     ),
     GuidePage(
-        Icons.Filled.Backup, "Your data stays on your phone",
+        Icons.Filled.Backup, "Your data stays with you",
         listOf(
-            "Everything is stored on this device only. There's no account and no cloud. Bill photos are stored here too, and are not included in backups yet.",
-            "In Settings, use Backup to save a copy and Restore to bring it back — do this before changing phones.",
-            "One Import button (⋮ on Home) handles everything: pick a Hisaab backup or account (JSON), an Excel export, a shared Hisab text file or a Google Pay statement PDF and the app works out which it is. If an account name already exists you can merge it or keep it separate. Long-press accounts, then Select all and Share to send as many as you like.",
-            "Google Pay history: in Google Pay, choose a statement period and share the PDF to Hisaab. Every payment goes into a \"UPI\" account (paid = Spent, received = Received). Share it again any time — payments already imported are skipped, never duplicated. The UPI account shows one round icon per app and number (tap to filter) and has its own Import button; other phones you import appear as extra icons beside the first.",
-            "You can reopen this guide any time from Settings → How to use Hisaab."
+            "Everything is stored on this phone. There's no sign-up and no cloud. Bill and account photos stay here too and aren't part of backups yet.",
+            "Settings has Export backup. Use it before you change phones.",
+            "Import (in the menu on Home) takes a backup, an Excel export, a shared Hisab text or a Google Pay statement PDF and works out which it is.",
+            "For Google Pay, choose a statement period in the app and share the PDF to Hisaab. Payments go into your UPI account, and importing the same statement again never adds them twice. Each Google Pay number gets its own icon there.",
+            "You can open this guide again from Settings, under Help."
         )
     )
 )
+
 
 /**
  * A short swipeable walkthrough of how Hisaab works. Shown once on first launch and reachable any

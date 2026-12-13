@@ -108,7 +108,7 @@ fun AccountPhotoEditor(name: String, photoPath: String?, onChange: (String?) -> 
             Box(modifier = Modifier.clip(CircleShape).clickable { menu = true }) {
                 AccountAvatar(name.ifBlank { "?" }, photoPath, size = 64.dp)
             }
-            androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            ThemedDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 androidx.compose.material3.DropdownMenuItem(
                     text = { Text("Take photo") },
                     leadingIcon = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.PhotoCamera, contentDescription = null) },

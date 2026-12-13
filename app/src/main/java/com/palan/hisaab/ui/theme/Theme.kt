@@ -67,6 +67,13 @@ private val HisaabLightColors = lightColorScheme(
     onBackground = Ink,
     surface = Color.White,
     onSurface = Ink,
+    // Cream-family surface tiers, so cards, menus and dialogs sit well on the cream background
+    // instead of falling back to the stock lavender-grey ones.
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFF8F3E8),
+    surfaceContainer = Color(0xFFF3ECDD),
+    surfaceContainerHigh = Color(0xFFEDE4D1),
+    surfaceContainerHighest = Color(0xFFE6DBC5),
 )
 
 @Composable
@@ -92,7 +99,13 @@ fun HisaabTheme(
         else -> applyAccent(HisaabLightColors, accentColor)
     }
     MaterialTheme(
-        colorScheme = colors,
+        // No accent tint on raised surfaces: menus and dialogs otherwise pick up a muddy brown/rose cast that doesn't match the cards.
+        colorScheme = colors.copy(surfaceTint = Color.Transparent),
+        // Rounder corners for pop-up menus and text fields, matching the 14dp cards and buttons.
+        shapes = androidx.compose.material3.Shapes(
+            extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+            small = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+        ),
         typography = MaterialTheme.typography.copy(
             headlineMedium = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
             titleLarge = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),

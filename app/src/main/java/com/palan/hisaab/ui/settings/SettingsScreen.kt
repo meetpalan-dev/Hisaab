@@ -1,5 +1,6 @@
 package com.palan.hisaab.ui.settings
 
+import com.palan.hisaab.ui.common.ThemedDropdownMenu
 import android.os.Build
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -293,7 +294,7 @@ fun SettingsScreen(
 
             // ---------- Bill photos / AI ----------
             item {
-                SettingsBlock("Bill reader (AI)", Icons.Filled.PhotoCamera) {
+                SettingsBlock("Bill reader", Icons.Filled.PhotoCamera) {
                     OptionRow(
                         title = "Provider",
                         subtitle = "Off keeps bill photos on your phone",
@@ -442,7 +443,7 @@ private fun SwipeActionRow(label: String, value: SwipeAction, enabled: Boolean, 
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         Box {
             OutlinedButton(onClick = { expanded = true }, enabled = enabled) { Text(value.label) }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            ThemedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 SwipeAction.entries.forEach { action ->
                     DropdownMenuItem(
                         text = { Text(action.label) },
@@ -469,7 +470,7 @@ private fun OptionRow(title: String, subtitle: String, value: String, options: L
             }
             Box {
                 OutlinedButton(onClick = { expanded = true }, enabled = enabled) { Text(value) }
-                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                ThemedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                     options.forEachIndexed { index, label ->
                         DropdownMenuItem(text = { Text(label) }, onClick = { expanded = false; onSelect(index) })
                     }

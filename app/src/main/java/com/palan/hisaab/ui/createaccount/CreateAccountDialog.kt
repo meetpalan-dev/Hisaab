@@ -1,5 +1,6 @@
 package com.palan.hisaab.ui.createaccount
 
+import com.palan.hisaab.ui.common.ThemedAlertDialog
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Contacts
@@ -41,7 +42,7 @@ fun CreateAccountDialog(
         }
     }
 
-    AlertDialog(
+    ThemedAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("New Account") },
         text = {

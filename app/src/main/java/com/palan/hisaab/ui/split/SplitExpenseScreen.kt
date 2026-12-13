@@ -1,5 +1,6 @@
 package com.palan.hisaab.ui.split
 
+import com.palan.hisaab.ui.common.ThemedAlertDialog
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -338,14 +339,14 @@ fun SplitExpenseScreen(
     }
 
     unrecordedNotice?.let { names ->
-        androidx.compose.material3.AlertDialog(
+        ThemedAlertDialog(
             onDismissRequest = { },
             title = { Text("Split saved") },
             text = {
                 Column {
                     Text("Since ${payerName.let { if (it == "Me") "you" else it }} paid, and the amounts below are owed to ${if (payerName == "Me") "you" else payerName}, not you:")
                     androidx.compose.foundation.layout.Spacer(Modifier.padding(4.dp))
-                    names.forEach { Text("• $it — not added to their Hisaab") }
+                    names.forEach { Text("• $it (not added to their Hisaab)") }
                     androidx.compose.foundation.layout.Spacer(Modifier.padding(4.dp))
                     Text(
                         "This split is saved in Split History either way, so nothing about it is lost.",

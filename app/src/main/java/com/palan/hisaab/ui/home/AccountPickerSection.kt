@@ -41,14 +41,15 @@ fun AccountPickerSection(
     val ordered = accounts.sortedByDescending { it.name.equals("Me", ignoreCase = true) }
     val trimmed = query.trim()
     val exact = ordered.firstOrNull { it.name.equals(trimmed, ignoreCase = true) }
-    val suggestions = if (trimmed.isEmpty()) ordered.take(8) else ordered.filter { it.name.contains(trimmed, ignoreCase = true) }.take(6)
+    // Nothing is listed until you start typing, so a long account list never fills the screen.
+    val suggestions = if (trimmed.isEmpty()) emptyList() else ordered.filter { it.name.contains(trimmed, ignoreCase = true) }.take(5)
 
     Column(modifier = Modifier.fillMaxWidth()) {
         OutlinedTextField(
             value = query,
             onValueChange = onQueryChange,
             label = { Text("Account") },
-            placeholder = { Text("Choose, or type a new name") },
+            placeholder = { Text("Type a name, or pick a contact") },
             leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null) },
             trailingIcon = {
                 IconButton(onClick = onPickContact) { Icon(Icons.Filled.Contacts, contentDescription = "Pick from contacts") }
@@ -72,7 +73,7 @@ fun AccountPickerSection(
         }
         if (trimmed.isNotEmpty()) {
             Text(
-                if (exact != null) "Adding to ${exact.name}" else "New account “$trimmed” will be created",
+                if (exact != null) "Adding to ${exact.name}" else "New account: $trimmed",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(top = 6.dp)

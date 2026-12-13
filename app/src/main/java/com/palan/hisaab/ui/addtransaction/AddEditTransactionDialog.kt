@@ -1,5 +1,6 @@
 package com.palan.hisaab.ui.addtransaction
 
+import com.palan.hisaab.ui.common.ThemedAlertDialog
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -162,7 +163,7 @@ fun AddEditTransactionDialog(
     val pinnedNow = if (isNew) newPinned else existing?.pinned == true
     val categoryStyle = categoryStyleFor(category)
 
-    AlertDialog(
+    ThemedAlertDialog(
         onDismissRequest = onDismiss,
         // Wider than the platform default so the fields breathe and the whole form fits with little or no scrolling.
         modifier = Modifier.padding(horizontal = 12.dp).fillMaxWidth(),
@@ -173,8 +174,67 @@ fun AddEditTransactionDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                accountSection?.invoke()
                 TypeSegment(selected = type, onSelect = { type = it })
+
+                // Bill photo: attach now, fill in the details later (or let the AI reader do it).
+                val attached = photo
+                if (attached == null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = photoActions.takePhoto, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp)) {
+                            Icon(Icons.Filled.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text("  Camera", maxLines = 1)
+                        }
+                        OutlinedButton(onClick = photoActions.pickFromGallery, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp)) {
+                            Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text("  Gallery", maxLines = 1)
+                        }
+                    }
+                    Text(
+                        "Snap the bill now, fill in the details later.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        BillThumbnail(attached, size = 64.dp, onClick = { showPhotoViewer = true })
+                        Column(modifier = Modifier.padding(start = 10.dp)) {
+                            Row {
+                                TextButton(onClick = photoActions.takePhoto) { Text("Retake") }
+                                TextButton(onClick = { photo = null; aiMessage = null }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                            }
+                            if (photoReader != null) {
+                                OutlinedButton(
+                                    enabled = !aiBusy,
+                                    contentPadding = PaddingValues(horizontal = 12.dp),
+                                    onClick = {
+                                        aiBusy = true
+                                        aiMessage = null
+                                        photoScope.launch {
+                                            photoReader(attached)
+                                                .onSuccess { d ->
+                                                    d.type?.let { type = it }
+                                                    d.amountMinor?.let { amountText = Money.format(it, withSymbol = false) }
+                                                    d.description?.let { description = it }
+                                                    d.dateMillis?.let { date = it }
+                                                    d.category?.let { category = it }
+                                                    aiMessage = "Filled in. Please check before saving."
+                                                }
+                                                .onFailure { aiMessage = "Couldn't read it: ${it.message ?: "unknown error"}" }
+                                            aiBusy = false
+                                        }
+                                    }
+                                ) {
+                                    if (aiBusy) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    else Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Text(if (aiBusy) "  Reading…" else "  Read bill")
+                                }
+                            }
+                        }
+                    }
+                    aiMessage?.let {
+                        Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
 
                 OutlinedTextField(
                     value = amountText,
@@ -217,65 +277,8 @@ fun AddEditTransactionDialog(
                     )
                 }
 
-                // Bill photo: attach now, fill in the details later (or let the AI reader do it).
-                val attached = photo
-                if (attached == null) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(onClick = photoActions.takePhoto, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp)) {
-                            Icon(Icons.Filled.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text("  Camera", maxLines = 1)
-                        }
-                        OutlinedButton(onClick = photoActions.pickFromGallery, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp)) {
-                            Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text("  Gallery", maxLines = 1)
-                        }
-                    }
-                    Text(
-                        "Bill photo — a photo alone is enough; add details later.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        BillThumbnail(attached, size = 64.dp, onClick = { showPhotoViewer = true })
-                        Column(modifier = Modifier.padding(start = 10.dp)) {
-                            Row {
-                                TextButton(onClick = photoActions.takePhoto) { Text("Retake") }
-                                TextButton(onClick = { photo = null; aiMessage = null }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
-                            }
-                            if (photoReader != null) {
-                                OutlinedButton(
-                                    enabled = !aiBusy,
-                                    contentPadding = PaddingValues(horizontal = 12.dp),
-                                    onClick = {
-                                        aiBusy = true
-                                        aiMessage = null
-                                        photoScope.launch {
-                                            photoReader(attached)
-                                                .onSuccess { d ->
-                                                    d.type?.let { type = it }
-                                                    d.amountMinor?.let { amountText = Money.format(it, withSymbol = false) }
-                                                    d.description?.let { description = it }
-                                                    d.dateMillis?.let { date = it }
-                                                    d.category?.let { category = it }
-                                                    aiMessage = "Filled in — please check before saving"
-                                                }
-                                                .onFailure { aiMessage = "Couldn't read it: ${it.message ?: "unknown error"}" }
-                                            aiBusy = false
-                                        }
-                                    }
-                                ) {
-                                    if (aiBusy) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                    else Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Text(if (aiBusy) "  Reading…" else "  Read with AI")
-                                }
-                            }
-                        }
-                    }
-                    aiMessage?.let {
-                        Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                    }
-                }
+                // Which account (New Transaction on Home only): type to search, or pick from contacts.
+                accountSection?.invoke()
 
                 // Quick actions. New entry: star and pin (applied on Save). Existing entry: the full set, acting at once.
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -424,7 +427,7 @@ private fun FieldRow(
 ) {
     // Bordered rows match the outlined text fields above them (same corner, outline and 56dp height),
     // so the whole form lines up as one column.
-    val shape = RoundedCornerShape(if (bordered) 4.dp else 12.dp)
+    val shape = RoundedCornerShape(if (bordered) 14.dp else 12.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -557,7 +560,7 @@ private fun CompactCell(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(4.dp)
+    val shape = RoundedCornerShape(14.dp)
     Row(
         modifier = modifier
             .height(56.dp)

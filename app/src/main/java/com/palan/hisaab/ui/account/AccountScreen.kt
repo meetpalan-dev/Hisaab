@@ -1,5 +1,7 @@
 package com.palan.hisaab.ui.account
 
+import com.palan.hisaab.ui.common.ThemedDropdownMenu
+import com.palan.hisaab.ui.common.ThemedAlertDialog
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -78,6 +80,14 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.palan.hisaab.data.HisaabRepository
 import com.palan.hisaab.data.RepaymentResult
 import com.palan.hisaab.data.MessageApp
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.DataObject
+import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -264,7 +274,7 @@ fun AccountScreen(
             // Always confirmed, and never allowed on a Split's transactions — those are only managed from Split Details.
             SwipeAction.DELETE -> coroutineScope.launch {
                 if (repository.findSplitForTransaction(txn.id) != null) {
-                    snackbarHostState.showSnackbar("Split transactions can't be deleted here — open the split to manage it")
+                    snackbarHostState.showSnackbar("Split entries can't be deleted here. Open the split instead.")
                 } else {
                     transactionPendingDelete = txn
                 }
@@ -437,15 +447,15 @@ fun AccountScreen(
                         ) {
                             Icon(Icons.Filled.Sms, contentDescription = "Message this account via SMS or WhatsApp")
                         }
-                        DropdownMenu(expanded = showMessageMenu, onDismissRequest = { showMessageMenu = false }) {
-                            DropdownMenuItem(text = { Text("SMS") }, onClick = {
+                        ThemedDropdownMenu(expanded = showMessageMenu, onDismissRequest = { showMessageMenu = false }) {
+                            ThemedMenuItem("SMS", Icons.Filled.Sms) {
                                 showMessageMenu = false
                                 sendSms(buildShareText(state, smsTransactions))
-                            })
-                            DropdownMenuItem(text = { Text("WhatsApp") }, onClick = {
+                            }
+                            ThemedMenuItem("WhatsApp", Icons.Filled.Chat) {
                                 showMessageMenu = false
                                 sendWhatsApp(buildShareText(state, smsTransactions))
-                            })
+                            }
                         }
                     }
 
@@ -457,7 +467,7 @@ fun AccountScreen(
                         IconButton(onClick = { showSelectionShareMenu = true }, enabled = selectedIds.isNotEmpty()) {
                             Icon(Icons.Filled.Share, contentDescription = "Share selected")
                         }
-                        DropdownMenu(expanded = showSelectionShareMenu, onDismissRequest = { showSelectionShareMenu = false }) {
+                        ThemedDropdownMenu(expanded = showSelectionShareMenu, onDismissRequest = { showSelectionShareMenu = false }) {
                             ShareMenuItems { kind ->
                                 showSelectionShareMenu = false
                                 runShare(kind, selectedTransactions)
@@ -475,7 +485,7 @@ fun AccountScreen(
                         IconButton(onClick = { showShareMenu = true }) {
                             Icon(Icons.Filled.Share, contentDescription = "Share Hisab")
                         }
-                        DropdownMenu(expanded = showShareMenu, onDismissRequest = { showShareMenu = false }) {
+                        ThemedDropdownMenu(expanded = showShareMenu, onDismissRequest = { showShareMenu = false }) {
                             ShareMenuItems { kind ->
                                 showShareMenu = false
                                 runShare(kind, state.transactions)
@@ -484,24 +494,18 @@ fun AccountScreen(
                         IconButton(onClick = { showAccountMenu = true }) {
                             Icon(Icons.Filled.MoreVert, contentDescription = "More")
                         }
-                        DropdownMenu(expanded = showAccountMenu, onDismissRequest = { showAccountMenu = false }) {
-                            DropdownMenuItem(
-                                text = { Text(if (accountView == AccountView.ARCHIVED) "Back to transactions" else "Archived transactions") },
-                                onClick = {
+                        ThemedDropdownMenu(expanded = showAccountMenu, onDismissRequest = { showAccountMenu = false }) {
+                            ThemedMenuItem(
+                                if (accountView == AccountView.ARCHIVED) "Back to transactions" else "Archived transactions",
+                                if (accountView == AccountView.ARCHIVED) Icons.AutoMirrored.Filled.ArrowBack else Icons.Filled.Archive
+                            ) {
                                     showAccountMenu = false
                                     accountView = if (accountView == AccountView.ARCHIVED) AccountView.TABS else AccountView.ARCHIVED
                                 }
-                            )
                             if (isMeAccount) {
-                                DropdownMenuItem(
-                                    text = { Text("Initial balance") },
-                                    onClick = { showAccountMenu = false; showInitialBalanceDialog = true }
-                                )
+                                ThemedMenuItem("Initial balance", Icons.Filled.AccountBalanceWallet) { showAccountMenu = false; showInitialBalanceDialog = true }
                             }
-                            DropdownMenuItem(
-                                text = { Text("Edit Account") },
-                                onClick = { showAccountMenu = false; showEditAccountDialog = true }
-                            )
+                            ThemedMenuItem("Edit account", Icons.Filled.Edit) { showAccountMenu = false; showEditAccountDialog = true }
                         }
                     }
                 }
@@ -699,7 +703,7 @@ fun AccountScreen(
     }
 
     pendingSwipeSettle?.let { txn ->
-        AlertDialog(
+        ThemedAlertDialog(
             onDismissRequest = { pendingSwipeSettle = null },
             title = { Text("Mark this transaction as settled?") },
             text = { Text(txn.description) },
@@ -781,13 +785,13 @@ fun AccountScreen(
     }
 
     repaymentResult?.let { result ->
-        AlertDialog(
+        ThemedAlertDialog(
             onDismissRequest = { repaymentResult = null },
             title = { Text("Hisaab settled") },
             text = {
                 Column {
                     Text("${Money.format(result.totalAllocatedMinor)} applied against outstanding hisaab")
-                    result.cleared.forEach { Text("✓ ${it.description} — fully cleared") }
+                    result.cleared.forEach { Text("✓ ${it.description}: fully cleared") }
                     result.partiallyPaid.forEach { (t, remaining) -> Text("${t.description}: ${Money.format(remaining)} remaining") }
                     if (result.unallocatedMinor > 0L) {
                         Text("${Money.format(result.unallocatedMinor)} had no outstanding hisaab left to apply to")
@@ -801,7 +805,7 @@ fun AccountScreen(
     }
 
     transactionPendingDelete?.let { txn ->
-        AlertDialog(
+        ThemedAlertDialog(
             onDismissRequest = { transactionPendingDelete = null },
             title = { Text("Delete this transaction?") },
             text = { Text(txn.description) },
@@ -859,7 +863,7 @@ fun AccountScreen(
     }
 
     if (showDeleteAccountConfirm) {
-        AlertDialog(
+        ThemedAlertDialog(
             onDismissRequest = { showDeleteAccountConfirm = false },
             title = { Text("Delete ${state.accountName}?") },
             text = { Text("This permanently deletes the account and all its transactions.") },
@@ -1334,11 +1338,27 @@ private fun buildShareText(state: AccountUiState, transactions: List<Transaction
 private fun ShareMenuItems(
     onChoose: (ShareKind) -> Unit
 ) {
-    DropdownMenuItem(text = { Text("Share as Text") }, onClick = { onChoose(ShareKind.TEXT) })
-    DropdownMenuItem(text = { Text("Share as Excel") }, onClick = { onChoose(ShareKind.EXCEL) })
-    DropdownMenuItem(text = { Text("Share as JSON") }, onClick = { onChoose(ShareKind.JSON) })
-    DropdownMenuItem(text = { Text("Share as PDF") }, onClick = { onChoose(ShareKind.PDF) })
-    DropdownMenuItem(text = { Text("Share as Image") }, onClick = { onChoose(ShareKind.IMAGE) })
+    Text(
+        "Share as",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+    )
+    ThemedMenuItem("Text", Icons.Filled.Description) { onChoose(ShareKind.TEXT) }
+    ThemedMenuItem("Excel", Icons.Filled.TableChart) { onChoose(ShareKind.EXCEL) }
+    ThemedMenuItem("JSON", Icons.Filled.DataObject) { onChoose(ShareKind.JSON) }
+    ThemedMenuItem("PDF", Icons.Filled.PictureAsPdf) { onChoose(ShareKind.PDF) }
+    ThemedMenuItem("Image", Icons.Filled.Image) { onChoose(ShareKind.IMAGE) }
+}
+
+/** A menu row with an icon in the app's accent colour. */
+@Composable
+private fun ThemedMenuItem(label: String, icon: ImageVector, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(label) },
+        leadingIcon = { Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+        onClick = onClick
+    )
 }
 
 /**

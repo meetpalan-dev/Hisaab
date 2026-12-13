@@ -1,5 +1,7 @@
 package com.palan.hisaab.ui.home
 
+import com.palan.hisaab.ui.common.ThemedDropdownMenu
+import com.palan.hisaab.ui.common.ThemedAlertDialog
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -253,15 +255,21 @@ fun HomeScreen(
                             IconButton(onClick = { showShareMenu = true }, enabled = selectedIds.isNotEmpty()) {
                                 Icon(Icons.Filled.Share, contentDescription = "Share selected")
                             }
-                            DropdownMenu(expanded = showShareMenu, onDismissRequest = { showShareMenu = false }) {
+                            ThemedDropdownMenu(expanded = showShareMenu, onDismissRequest = { showShareMenu = false }) {
+                                Text(
+                                    "Share as",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                                )
                                 DropdownMenuItem(
-                                    text = { Text("Share as Text") },
-                                    leadingIcon = { Icon(Icons.Filled.Description, contentDescription = null) },
+                                    text = { Text("Text") },
+                                    leadingIcon = { Icon(Icons.Filled.Description, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                                     onClick = { showShareMenu = false; shareSelectedAccounts(asJson = false) }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Share as JSON") },
-                                    leadingIcon = { Icon(Icons.Filled.DataObject, contentDescription = null) },
+                                    text = { Text("JSON") },
+                                    leadingIcon = { Icon(Icons.Filled.DataObject, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                                     onClick = { showShareMenu = false; shareSelectedAccounts(asJson = true) }
                                 )
                             }
@@ -282,23 +290,23 @@ fun HomeScreen(
                         IconButton(onClick = { showMenu = true }) {
                             Icon(Icons.Filled.MoreVert, contentDescription = "More")
                         }
-                        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                        ThemedDropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                             if (!historyMode) {
                                 DropdownMenuItem(
                                     text = { Text("New Account") },
-                                    leadingIcon = { Icon(Icons.Filled.PersonAdd, contentDescription = null) },
+                                    leadingIcon = { Icon(Icons.Filled.PersonAdd, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                                     onClick = { showMenu = false; showCreateDialog = true }
                                 )
                             }
                             // One Import for everything — the app works out from the file itself what it is.
                             DropdownMenuItem(
                                 text = { Text("Import") },
-                                leadingIcon = { Icon(Icons.Filled.FileDownload, contentDescription = null) },
+                                leadingIcon = { Icon(Icons.Filled.FileDownload, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                                 onClick = { showMenu = false; transfer.importAny() }
                             )
                             DropdownMenuItem(
                                 text = { Text("Export Backup") },
-                                leadingIcon = { Icon(Icons.Filled.FileUpload, contentDescription = null) },
+                                leadingIcon = { Icon(Icons.Filled.FileUpload, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                                 onClick = { showMenu = false; transfer.exportBackup() }
                             )
                         }
@@ -499,7 +507,7 @@ fun HomeScreen(
     }
 
     deletingHistoryTxn?.let { txn ->
-        AlertDialog(
+        ThemedAlertDialog(
             onDismissRequest = { deletingHistoryTxn = null },
             title = { Text("Delete this transaction?") },
             text = { Text("\"${txn.description}\" (${Money.format(txn.amountMinor)}) will be removed and balances recalculated. This can't be undone.") },
@@ -515,7 +523,7 @@ fun HomeScreen(
 
     editingSplit?.let { split ->
         var text by remember(split.record.id) { mutableStateOf(split.record.description) }
-        AlertDialog(
+        ThemedAlertDialog(
             onDismissRequest = { editingSplit = null },
             title = { Text("Edit split") },
             text = {
@@ -539,13 +547,12 @@ fun HomeScreen(
     }
 
     deletingSplit?.let { split ->
-        AlertDialog(
+        ThemedAlertDialog(
             onDismissRequest = { deletingSplit = null },
             title = { Text("Delete this split?") },
             text = {
                 Text(
-                    "\"${split.record.description}\" and every entry it created — the payer's total and each person's share, " +
-                        "plus any repayments recorded only for those shares — will be removed. Balances will be recalculated. This can't be undone."
+                    "\"${split.record.description}\" and everything it created (the payer's total, each person's share, and repayments made only for those shares) will be deleted. Balances are recalculated. This can't be undone."
                 )
             },
             confirmButton = {
@@ -648,7 +655,7 @@ fun HomeScreen(
 
     if (showDeleteConfirm) {
         val toDelete = summaries.filter { it.account.id in deletableIds }
-        AlertDialog(
+        ThemedAlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
             title = { Text("Delete ${deletableIds.size} account${if (deletableIds.size == 1) "" else "s"}?") },
             text = {

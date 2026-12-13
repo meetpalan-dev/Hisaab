@@ -1,5 +1,6 @@
 package com.palan.hisaab.ui.account
 
+import com.palan.hisaab.ui.common.ThemedAlertDialog
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -25,7 +26,7 @@ fun InitialBalanceDialog(
         mutableStateOf(if (currentMinor == 0L) "" else Money.format(currentMinor, withSymbol = false))
     }
 
-    AlertDialog(
+    ThemedAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Initial Balance") },
         text = {

@@ -67,7 +67,7 @@ fun SplitHistoryScreen(
                 modifier = Modifier.fillMaxSize().padding(padding).padding(Spacing.normal),
             ) {
                 Text(
-                    "No splits yet — expenses you split will show up here.",
+                    "No splits yet. Splits you make will show up here.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -219,9 +219,9 @@ private fun ParticipantStatusRow(p: SplitParticipantStatus) {
             p.name + when {
                 p.isPayer -> " (paid)"
                 !p.recorded -> " (not tracked)"
-                p.settled -> " — Settled"
-                p.recoveredMinor > 0L -> " — ${Money.format(p.remainingMinor)} remaining"
-                else -> " — Unsettled"
+                p.settled -> " (settled)"
+                p.recoveredMinor > 0L -> " (${Money.format(p.remainingMinor)} left)"
+                else -> " (unsettled)"
             },
             style = MaterialTheme.typography.bodySmall,
             color = when {

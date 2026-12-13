@@ -1,5 +1,6 @@
 package com.palan.hisaab.ui.home
 
+import com.palan.hisaab.ui.common.ThemedAlertDialog
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,7 +25,7 @@ fun ImportHisabDialog(
     var text by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
+    ThemedAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Import Hisab") },
         text = {

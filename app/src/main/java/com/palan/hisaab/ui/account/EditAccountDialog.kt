@@ -1,5 +1,6 @@
 package com.palan.hisaab.ui.account
 
+import com.palan.hisaab.ui.common.ThemedAlertDialog
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -39,7 +40,7 @@ fun EditAccountDialog(
         else com.palan.hisaab.util.AccountPhotos.delete(context, contact.photoName)
     }
 
-    AlertDialog(
+    ThemedAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit Account") },
         text = {

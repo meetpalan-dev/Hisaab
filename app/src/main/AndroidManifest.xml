@@ -3,6 +3,8 @@
 
     <!-- Only used when you switch on the optional AI bill reader in Settings; nothing is sent otherwise. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Asked for the first time a contact is picked, only so the contact's photo can be copied to the account. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
 
     <queries>
         <package android:name="com.whatsapp" />

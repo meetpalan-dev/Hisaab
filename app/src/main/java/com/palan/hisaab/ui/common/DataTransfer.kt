@@ -144,7 +144,7 @@ fun rememberDataTransfer(repository: HisaabRepository, onOpenAccount: (Long) -> 
             val toResolve = pendingImport
             val existingMatch = duplicateAccount
             if (toResolve != null && existingMatch != null) {
-                AlertDialog(
+                ThemedAlertDialog(
                     onDismissRequest = { pendingImport = null; duplicateAccount = null },
                     title = { Text("Account already exists") },
                     text = { Text("An account named \"${existingMatch.name}\" already exists.") },
@@ -185,7 +185,7 @@ fun rememberDataTransfer(repository: HisaabRepository, onOpenAccount: (Long) -> 
             }
 
             message?.let { text ->
-                AlertDialog(
+                ThemedAlertDialog(
                     onDismissRequest = { message = null },
                     title = { Text("Import / Export") },
                     text = { Text(text) },
@@ -197,6 +197,6 @@ fun rememberDataTransfer(repository: HisaabRepository, onOpenAccount: (Long) -> 
 }
 
 private fun describe(r: BackupRestoreResult): String =
-    "Restored ${r.accountsTotal} account(s) — ${r.accountsCreated} new, ${r.accountsMerged} merged into existing.\n" +
+    "Restored ${r.accountsTotal} account(s): ${r.accountsCreated} new, ${r.accountsMerged} merged into existing.\n" +
         "${r.transactionsAdded} transactions added, ${r.transactionsSkippedAsDuplicates} duplicates skipped" +
         (if (r.splitsRestored > 0) ", ${r.splitsRestored} split(s) restored." else ".")

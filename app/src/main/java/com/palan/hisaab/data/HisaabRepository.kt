@@ -477,7 +477,7 @@ class HisaabRepository(private val db: AppDatabase) {
                 sb.appendLine("$date - ${t.description} - ${com.palan.hisaab.util.Money.formatSigned(t.amountMinor, t.type, t.isLoan)}")
             }
             sb.appendLine()
-            sb.appendLine("—")
+            sb.appendLine("----------")
             sb.appendLine()
         }
         return sb.toString().trimEnd()

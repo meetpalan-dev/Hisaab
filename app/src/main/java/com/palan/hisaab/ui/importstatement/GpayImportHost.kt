@@ -1,5 +1,6 @@
 package com.palan.hisaab.ui.importstatement
 
+import com.palan.hisaab.ui.common.ThemedAlertDialog
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -72,7 +73,7 @@ fun GpayImportHost(
     }
 
     val current = state
-    AlertDialog(
+    ThemedAlertDialog(
         onDismissRequest = { if (current !is ImportState.Reading) onClose() },
         title = { Text("Google Pay statement") },
         text = {
@@ -117,7 +118,7 @@ fun GpayImportHost(
                     }
                 }
                 is ImportState.Done -> Text(
-                    if (current.result.added == 0) "Nothing new to add — all ${current.result.duplicates} were already imported" +
+                    if (current.result.added == 0) "Nothing new to add. All ${current.result.duplicates} were already imported" +
                         (if (current.result.linked > 0) ", ${current.result.linked} updated with this app and number." else ".")
                     else "Added ${current.result.added} payments to \"$UPI_ACCOUNT_NAME\"" +
                         (if (current.result.duplicates > 0) ", skipped ${current.result.duplicates} already imported" else "") +
