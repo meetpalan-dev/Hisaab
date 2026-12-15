@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -166,6 +167,36 @@ fun SettingsScreen(
                         value = settings.messageApp.label,
                         options = MessageApp.entries.map { it.label },
                         onSelect = { index -> viewModel.setMessageApp(MessageApp.entries[index]) }
+                    )
+                }
+            }
+
+            // ---------- Reminders ----------
+            item {
+                val notificationPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+                    androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+                ) { }
+                SettingsBlock("Reminders", Icons.Filled.Notifications) {
+                    OptionRow(
+                        title = "Pending balances",
+                        subtitle = "A notification on this phone",
+                        value = settings.reminderFrequency.label,
+                        options = com.palan.hisaab.data.ReminderFrequency.entries.map { it.label },
+                        onSelect = { index ->
+                            val chosen = com.palan.hisaab.data.ReminderFrequency.entries[index]
+                            viewModel.setReminderFrequency(chosen)
+                            com.palan.hisaab.util.ReminderScheduler.apply(context, chosen, replace = true)
+                            if (chosen != com.palan.hisaab.data.ReminderFrequency.OFF && Build.VERSION.SDK_INT >= 33 &&
+                                androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
+                                android.content.pm.PackageManager.PERMISSION_GRANTED
+                            ) notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    )
+                    Text(
+                        "Lists who still has a balance, around 10 in the morning. Nothing is sent to anyone.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                     )
                 }
             }

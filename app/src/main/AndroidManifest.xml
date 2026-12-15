@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Asked for the first time a contact is picked, only so the contact's photo can be copied to the account. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- Only for the optional pending-balance reminder notification. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <queries>
         <package android:name="com.whatsapp" />

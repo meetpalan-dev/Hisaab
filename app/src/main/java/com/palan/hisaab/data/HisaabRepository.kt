@@ -483,6 +483,17 @@ class HisaabRepository(private val db: AppDatabase) {
         return sb.toString().trimEnd()
     }
 
+    /**
+     * Accounts with something pending, meaning a non-zero balance, biggest first. "Me" and the UPI
+     * payment history are left out. Direction isn't judged here; the caller just reports amounts.
+     */
+    suspend fun getPendingBalances(): List<Pair<Account, Long>> =
+        accountDao.getAllOnce()
+            .filter { !it.name.equals("Me", ignoreCase = true) && !it.name.equals(UPI_ACCOUNT_NAME, ignoreCase = true) }
+            .map { it to observeAccountSummary(it).first().balance }
+            .filter { it.second != 0L }
+            .sortedByDescending { kotlin.math.abs(it.second) }
+
     /** Pins or unpins several accounts at once (Home selection mode). */
     suspend fun setAccountsPinned(accountIds: Collection<Long>, pinned: Boolean) {
         if (accountIds.isEmpty()) return

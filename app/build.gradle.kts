@@ -76,6 +76,9 @@ android {
 }
 
 dependencies {
+    // Schedules the pending-balance reminder notification.
+    implementation("androidx.work:work-runtime-ktx:2.9.0")
+
     // Reads the text out of a shared Google Pay statement PDF (UPI import).
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
 

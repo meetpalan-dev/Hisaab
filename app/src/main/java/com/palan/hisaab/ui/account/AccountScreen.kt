@@ -80,6 +80,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.palan.hisaab.data.HisaabRepository
 import com.palan.hisaab.data.RepaymentResult
 import com.palan.hisaab.data.MessageApp
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Chat
@@ -527,6 +528,31 @@ fun AccountScreen(
                 )
             }
             if (isMeAccount) MeMonthStrip(state)
+
+            // One-tap reminder to the person on this account: the text is filled in, and you press Send yourself.
+            if (!isMeAccount && !isUpiAccount && state.balance != 0L && !state.phoneNumber.isNullOrBlank()) {
+                var showRemindMenu by remember { mutableStateOf(false) }
+                val reminderText = "Hi ${state.accountName}, a quick reminder that ${Money.format(kotlin.math.abs(state.balance))} is still pending between us. Please let me know when you can settle it. Thanks!"
+                Box(modifier = Modifier.padding(horizontal = Spacing.normal)) {
+                    OutlinedButton(
+                        onClick = {
+                            when (settings.messageApp) {
+                                MessageApp.ASK -> showRemindMenu = true
+                                MessageApp.SMS -> sendSms(reminderText)
+                                MessageApp.WHATSAPP -> sendWhatsApp(reminderText)
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(Icons.Filled.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text("  Send reminder")
+                    }
+                    ThemedDropdownMenu(expanded = showRemindMenu, onDismissRequest = { showRemindMenu = false }) {
+                        ThemedMenuItem("SMS", Icons.Filled.Sms) { showRemindMenu = false; sendSms(reminderText) }
+                        ThemedMenuItem("WhatsApp", Icons.Filled.Chat) { showRemindMenu = false; sendWhatsApp(reminderText) }
+                    }
+                }
+            }
 
             if (accountView != AccountView.TABS) {
                 Row(

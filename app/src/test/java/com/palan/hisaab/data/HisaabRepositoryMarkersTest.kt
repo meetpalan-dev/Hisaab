@@ -177,4 +177,17 @@ class HisaabRepositoryMarkersTest {
         assertTrue(text.contains("Alpha") && text.contains("a-tea") && text.contains("Beta") && text.contains("b-pay"))
         assertFalse(text.contains("c-fuel"))
     }
+
+    @Test
+    fun pendingBalances_listsOnlyRealAccountsWithABalance_biggestFirst() = runTest {
+        val small = repository.createAccount("Small", 0L)
+        val big = repository.createAccount("Big", 0L)
+        repository.createAccount("Settled", 0L)
+        addTxn(small, TransactionType.RECEIVED, rupees(100), "x", 1_000L)
+        addTxn(big, TransactionType.SPENT, rupees(900), "y", 2_000L)
+
+        val pending = repository.getPendingBalances()
+        assertEquals(listOf("Big", "Small"), pending.map { it.first.name })
+        assertEquals(-rupees(900), pending.first().second)
+    }
 }

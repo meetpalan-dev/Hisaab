@@ -39,6 +39,14 @@ enum class AiProvider(val label: String, val defaultModel: String) {
     OPENAI("ChatGPT (OpenAI)", "gpt-4o-mini")
 }
 
+/** How often the app nudges you about accounts with a pending balance. */
+enum class ReminderFrequency(val label: String, val days: Long) {
+    OFF("Off", 0),
+    DAILY("Every day", 1),
+    WEEKLY("Every week", 7),
+    MONTHLY("Every month", 30)
+}
+
 /** What the account screen's Message button does: ask each time, or always open one app. */
 enum class MessageApp(val label: String) { ASK("Ask every time"), SMS("SMS"), WHATSAPP("WhatsApp") }
 
@@ -91,6 +99,7 @@ data class HisaabSettings(
     val historySwipeSingular: HistorySwipeConfig = DEFAULT_HISTORY_SWIPE,
     /** Swipe actions in Home's History > Split Transaction list. */
     val historySwipeSplit: HistorySwipeConfig = DEFAULT_HISTORY_SWIPE,
+    val reminderFrequency: ReminderFrequency = ReminderFrequency.OFF,
     val aiProvider: AiProvider = AiProvider.OFF,
     val aiApiKey: String = "",
     /** Blank means the provider's default model. */
@@ -119,6 +128,7 @@ class SettingsRepository(private val context: Context) {
         val PIN_ME_TO_TOP = booleanPreferencesKey("pin_me_to_top")
         val GUIDE_SEEN = booleanPreferencesKey("guide_seen")
         val AI_PROVIDER = stringPreferencesKey("ai_provider")
+        val REMINDER_FREQUENCY = stringPreferencesKey("reminder_frequency")
         fun historySwipeKey(splits: Boolean, leftToRight: Boolean) =
             stringPreferencesKey("hswipe_${if (splits) "split" else "singular"}_${if (leftToRight) "ltr" else "rtl"}")
         val AI_API_KEY = stringPreferencesKey("ai_api_key")
@@ -158,6 +168,7 @@ class SettingsRepository(private val context: Context) {
             guideSeen = prefs[Keys.GUIDE_SEEN] ?: false,
             historySwipeSingular = readHistorySwipe(prefs, splits = false),
             historySwipeSplit = readHistorySwipe(prefs, splits = true),
+            reminderFrequency = prefs[Keys.REMINDER_FREQUENCY]?.let { runCatching { ReminderFrequency.valueOf(it) }.getOrNull() } ?: ReminderFrequency.OFF,
             aiProvider = prefs[Keys.AI_PROVIDER]?.let { runCatching { AiProvider.valueOf(it) }.getOrNull() } ?: AiProvider.OFF,
             aiApiKey = prefs[Keys.AI_API_KEY] ?: "",
             aiModel = prefs[Keys.AI_MODEL] ?: "",
@@ -202,6 +213,8 @@ class SettingsRepository(private val context: Context) {
     suspend fun setHistorySwipe(splits: Boolean, leftToRight: Boolean, action: HistorySwipeAction) {
         context.settingsDataStore.edit { it[Keys.historySwipeKey(splits, leftToRight)] = action.name }
     }
+
+    suspend fun setReminderFrequency(frequency: ReminderFrequency) { context.settingsDataStore.edit { it[Keys.REMINDER_FREQUENCY] = frequency.name } }
 
     suspend fun setAiProvider(provider: AiProvider) { context.settingsDataStore.edit { it[Keys.AI_PROVIDER] = provider.name } }
     suspend fun setAiApiKey(key: String) { context.settingsDataStore.edit { it[Keys.AI_API_KEY] = key.trim() } }
