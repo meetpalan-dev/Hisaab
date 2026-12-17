@@ -34,7 +34,8 @@ object ReminderScheduler {
 
     /** [replace] restarts the schedule (used when the setting changes); otherwise an existing schedule is left alone. */
     fun apply(context: Context, frequency: ReminderFrequency, replace: Boolean) {
-        val work = WorkManager.getInstance(context)
+        // If WorkManager isn't available (e.g. in unit tests), skip quietly rather than crash the app.
+        val work = runCatching { WorkManager.getInstance(context) }.getOrNull() ?: return
         if (frequency == ReminderFrequency.OFF) {
             work.cancelUniqueWork(WORK_NAME)
             return

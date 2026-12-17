@@ -83,7 +83,7 @@ import com.palan.hisaab.data.MessageApp
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.DataObject
@@ -453,7 +453,7 @@ fun AccountScreen(
                                 showMessageMenu = false
                                 sendSms(buildShareText(state, smsTransactions))
                             }
-                            ThemedMenuItem("WhatsApp", Icons.Filled.Chat) {
+                            ThemedMenuItem("WhatsApp", Icons.AutoMirrored.Filled.Chat) {
                                 showMessageMenu = false
                                 sendWhatsApp(buildShareText(state, smsTransactions))
                             }
@@ -549,7 +549,7 @@ fun AccountScreen(
                     }
                     ThemedDropdownMenu(expanded = showRemindMenu, onDismissRequest = { showRemindMenu = false }) {
                         ThemedMenuItem("SMS", Icons.Filled.Sms) { showRemindMenu = false; sendSms(reminderText) }
-                        ThemedMenuItem("WhatsApp", Icons.Filled.Chat) { showRemindMenu = false; sendWhatsApp(reminderText) }
+                        ThemedMenuItem("WhatsApp", Icons.AutoMirrored.Filled.Chat) { showRemindMenu = false; sendWhatsApp(reminderText) }
                     }
                 }
             }

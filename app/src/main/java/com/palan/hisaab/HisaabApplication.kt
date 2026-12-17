@@ -12,8 +12,10 @@ class HisaabApplication : Application() {
         super.onCreate()
         // Make sure the reminder schedule matches the saved setting (a no-op if it already does).
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
-            val frequency = settingsRepository.settings.first().reminderFrequency
-            com.palan.hisaab.util.ReminderScheduler.apply(this@HisaabApplication, frequency, replace = false)
+            runCatching {
+                val frequency = settingsRepository.settings.first().reminderFrequency
+                com.palan.hisaab.util.ReminderScheduler.apply(this@HisaabApplication, frequency, replace = false)
+            }
         }
     }
 
